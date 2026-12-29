@@ -227,7 +227,10 @@ describe("separate orders, one bill", () => {
     const seen = JSON.parse(text);
     expect(seen.orders.map((entry: { mine: boolean }) => entry.mine).sort()).toEqual([false, true]);
     expect(seen.orders.some((entry: object) => "by" in entry)).toBe(false);
-    for (const secret of ["Rahul", "Priya", "Rohit", "allergic", ...[host, aman, priya].flatMap((guest) => [guest.phone, guest.phone.slice(-4)])]) expect(text, secret).not.toContain(secret);
+    for (const secret of ["Rahul", "Priya", "Rohit", "allergic", host.phone, aman.phone, priya.phone]) expect(text, secret).not.toContain(secret);
+    // A random id can hold the same four digits by chance, so ids are left out here.
+    const withoutIds = text.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "");
+    for (const guest of [host, aman, priya]) expect(withoutIds).not.toContain(guest.phone.slice(-4));
     expect(text).toContain("Birthday surprise");
     const hostText = JSON.stringify(await host.read("state"));
     for (const guest of [aman, priya]) expect(hostText).not.toContain(guest.phone);
