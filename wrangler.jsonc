@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "orchid-restaurant",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "dist/client",
+    "not_found_handling": "none",
+    "binding": "ASSETS"
+  },
+  // Requests one connection may make in a minute. See overLimit in lib/server/security.ts.
+  "ratelimits": [{ "name": "VISITOR_LIMIT", "namespace_id": "5100", "simple": { "limit": 3000, "period": 60 } }],
+  // Local development uses Miniflare's D1. The staging and production ids are filled in
+  // only when a Cloudflare account has been chosen and the release is approved.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "orchid-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Used only with CLOUDFLARE_ENV=staging or CLOUDFLARE_ENV=production at build time.
+  // Neither can be deployed until its database id is filled in. Secrets never go in this file.
+  "env": {
+    "staging": {
+      "name": "orchid-restaurant-staging",
+      "vars": { "ENVIRONMENT": "staging" },
+      "preview_urls": false,
+      "ratelimits": [{ "name": "VISITOR_LIMIT", "namespace_id": "5101", "simple": { "limit": 3000, "period": 60 } }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "orchid-staging", "database_id": "SET_AFTER_STAGING_APPROVAL", "migrations_dir": "migrations" }
+      ]
+    },
+    "production": {
+      "name": "orchid-restaurant",
+      "vars": { "ENVIRONMENT": "production" },
+      // Only the restaurant's own domain, set under "routes" at release. The spare workers.dev and preview addresses
+      // would reach the same data without the domain's firewall.
+      "workers_dev": false,
+      "preview_urls": false,
+      "ratelimits": [{ "name": "VISITOR_LIMIT", "namespace_id": "5102", "simple": { "limit": 3000, "period": 60 } }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "orchid-production", "database_id": "SET_AFTER_RELEASE_APPROVAL", "migrations_dir": "migrations" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# Photos, scripts and styles are served without the worker, so they get their headers here.
+# Keep the first block the same as SITE_HEADERS in lib/server/security.ts. A test compares them.
+/*
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com")
+
+# File names here change with their contents, so browsers may keep them.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable

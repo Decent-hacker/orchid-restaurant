@@ -1,0 +1,37 @@
+# Copy to .dev.vars (kept out of source control). `npm run setup` does this and generates a staff key.
+# Use test values only. Production values belong in `wrangler secret put`.
+
+# development, staging or production. Anything else, or nothing, is treated as production.
+ENVIRONMENT=development
+
+# At least 16 characters, 24 in production, and not a repeated pattern. Changing it signs every staff browser out.
+STAFF_ACCESS_KEY=
+# Optional extra signing secret for staff sessions.
+STAFF_SESSION_SECRET=
+
+# Online payment stays hidden until all three are set and the webhook secret has at least 16 characters. Local and staging accept rzp_test_ keys only, production accepts live keys only.
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
+# Live keys also need ENVIRONMENT=production, Turnstile and this set to "yes" after written approval.
+LIVE_PAYMENTS_APPROVED=
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+
+# Receipt and booking email. Hidden until both are set.
+RESEND_API_KEY=
+RECEIPT_FROM=
+
+# Shown to guests only when set.
+BANK_TRANSFER_DETAILS=
+WIFI_NETWORK=
+WIFI_PASSWORD=
+
+# Text messages with codes for shared tables (MSG91 SendOTP). Without both, a test copy shows the code on the page and production refuses guests.
+MSG91_AUTH_KEY=
+MSG91_TEMPLATE_ID=
+
+# Later features, off by default. Comma separated: arrival,waitlist,preorders,service,sharedtable
+OPERATIONS_FEATURES=
+# Minutes after the booking time before staff may record a no-show (5 to 120). 15 is a test value awaiting approval.
+NO_SHOW_GRACE_MINUTES=

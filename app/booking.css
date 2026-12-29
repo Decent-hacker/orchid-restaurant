@@ -1,0 +1,96 @@
+/* Reservation dialog and reservation desk. */
+.visit-dialog:has(.orchid-booking) {
+  text-align: left;
+  width: min(94vw, 32rem);
+  max-height: 90dvh;
+  padding: 2rem;
+  overflow: auto;
+}
+.orchid-booking,
+.orchid-booking form,
+.orchid-booking label,
+.reservation-admin,
+.reservation-admin label {
+  gap: 0.65rem;
+  display: grid;
+}
+.orchid-booking input,
+.orchid-booking select,
+.orchid-booking textarea,
+.reservation-admin input,
+.reservation-admin select,
+.reservation-admin textarea {
+  color: #26211c;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  background: #fff;
+  border: 1px solid #b9afa3;
+  border-radius: 0.5rem;
+  padding: 0.55rem;
+}
+.orchid-booking code {
+  overflow-wrap: anywhere;
+}
+.orchid-booking button,
+.reservation-admin button {
+  cursor: pointer;
+}
+.reservation-admin article,
+.reservation-admin details {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 0.8rem;
+  padding: 1rem;
+}
+.reservation-admin .booking-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.8rem;
+  display: grid;
+}
+.reservation-admin label {
+  align-content: start;
+}
+.reservation-admin input[type="checkbox"] {
+  justify-self: start;
+  width: auto;
+}
+.reservation-admin button {
+  margin: 0.3rem;
+}
+
+/* Later features: check-in pass, preorder, and the private arrival and waitlist pages. */
+.booking-extra {
+  border-top: 1px solid #ddd;
+  gap: 0.65rem;
+  padding-top: 0.8rem;
+  display: grid;
+}
+.booking-extra h3 {
+  font:
+    400 1.4rem/1.2 Georgia,
+    serif;
+}
+.booking-extra-line {
+  justify-content: space-between;
+  gap: 1rem;
+  display: flex;
+}
+.booking-extra-line button {
+  text-decoration: underline;
+}
+.private-page {
+  max-width: 34rem;
+  margin: 70px auto;
+  padding: 0 25px;
+}
+.private-page h1 {
+  margin-top: 25px;
+  font:
+    400 2.6rem/1.1 Georgia,
+    serif;
+}
+.private-page-status {
+  font-size: 1.15rem;
+}
