@@ -1,3 +1,4 @@
+import { TABLE_COUNT } from "../shared/tables";
 import { AppError, type Context } from "./context";
 import { newId, newToken, sameSecret, sha256 } from "./crypto";
 import { type Input, text } from "./input";
@@ -8,7 +9,11 @@ const CODE_MINUTES = 5;
 const RESEND_SECONDS = 30;
 const TRIES = 5;
 const PASS_DAYS = 30;
-const DAY_SECONDS = 24 * 3600;
+export const DAY_SECONDS = 24 * 3600;
+/** Every text message costs money, so there is a ceiling for one day. All tables together stay below it. */
+const CODES_PER_DAY = 1000;
+export const CODES_PER_TABLE = Math.floor(CODES_PER_DAY / TABLE_COUNT);
+export const NO_MORE_CODES = "Too many codes were sent today. Please ask the team to seat you.";
 
 /** Indian mobile numbers only. Codes to other countries cost more, and paid-for text messages are a known fraud. */
 function indianMobile(input: Input) {
@@ -22,8 +27,8 @@ const sixDigits = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 
 const hashCode = (id: string, code: string) => sha256(`phone-code:${id}:${code}`);
 
 /**
- * Sends one code. The caller has already proved to be at a table. A new code replaces the last one, and there is a
- * wait between codes, a limit for each number and a limit for the whole restaurant.
+ * Sends one code. The caller has already proved to be at a table, and that table's own limits have been checked. A new
+ * code replaces the last one, and there is a wait between codes, a limit for each number and one for the restaurant.
  */
 export async function startPhoneCheck(ctx: Context, input: Input) {
   const mode = phoneCheck(ctx.settings);
@@ -49,8 +54,8 @@ export async function startPhoneCheck(ctx: Context, input: Input) {
   try {
     const number = await sha256(phone);
     await limit(ctx, `phone:${number}`, 5, 1800);
-    await limit(ctx, `phone-day:${number}`, 10, DAY_SECONDS);
-    await limit(ctx, "phone-all", 1000, DAY_SECONDS);
+    await limit(ctx, `phone-day:${number}`, 10, DAY_SECONDS, NO_MORE_CODES);
+    await limit(ctx, "phone-all", CODES_PER_DAY, DAY_SECONDS, NO_MORE_CODES);
     if (mode === "sms") await sendPhoneCode(ctx, phone, code, CODE_MINUTES);
   } catch (error) {
     // Nothing arrived, so the guest may try again at once.

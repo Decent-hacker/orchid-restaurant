@@ -23,13 +23,19 @@ export const claim = (ctx: Context, tableId: string, cells: number[], owner: Own
 export const release = (ctx: Context, ownerId: string, guard = "1 = 1", ...values: unknown[]): Statement =>
   ctx.db.prepare(`DELETE FROM table_occupancy WHERE owner_id = ? AND ${guard}`).bind(ownerId, ...values);
 
-/** Lets go of waitlist offers whose time is up. Runs before anything looks at or claims a table. */
+/** Nobody waits this long for a table. Parties that were never marked as seated or gone would fill the list day by day. */
+const LONGEST_WAIT = 12 * 60 * 60_000;
+
+/** Lets go of waitlist offers whose time is up, and of yesterday's parties. Runs before anything looks at or claims a table. */
 export async function expireHolds(ctx: Context) {
   const due = "status = 'offered' AND offer_expires_at <= ?";
-  if (!(await ctx.db.prepare(`SELECT 1 AS due FROM waitlist WHERE ${due} LIMIT 1`).bind(ctx.now).first())) return;
+  const gone = "status = 'waiting' AND joined_at <= ?";
+  const yesterday = ctx.now - LONGEST_WAIT;
+  if (!(await ctx.db.prepare(`SELECT 1 AS due FROM waitlist WHERE (${due}) OR (${gone}) LIMIT 1`).bind(ctx.now, yesterday).first())) return;
   await ctx.db.batch([
     ctx.db.prepare(`DELETE FROM table_occupancy WHERE owner_type = 'waitlist' AND owner_id IN (SELECT id FROM waitlist WHERE ${due})`).bind(ctx.now),
     ctx.db.prepare(`UPDATE waitlist SET status = 'expired', revision = revision + 1, updated_at = ? WHERE ${due}`).bind(ctx.now, ctx.now),
+    ctx.db.prepare(`UPDATE waitlist SET status = 'left', revision = revision + 1, updated_at = ? WHERE ${gone}`).bind(ctx.now, yesterday),
   ]);
 }
 

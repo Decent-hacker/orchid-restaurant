@@ -37,6 +37,7 @@ export function UtilityDialog({ dining }: { dining: Dining }) {
     token,
     turn,
     utility,
+    words,
   } = dining;
   return (
     <Modal
@@ -75,7 +76,7 @@ export function UtilityDialog({ dining }: { dining: Dining }) {
           ) : (
             <>
               <h3>Ask the team for Wi-Fi.</h3>
-              <p>The restaurant’s network details haven’t been configured for this installation.</p>
+              <p>{words.wifi}</p>
             </>
           )}
         </div>
@@ -87,9 +88,7 @@ export function UtilityDialog({ dining }: { dining: Dining }) {
           </strong>
           <h3>Your device rewards wallet</h3>
           <p>
-            Earn 1 point for each ₹100 of settled food per visit. Your wallet keeps points across visits on
-            this device; clearing browser storage loses access. These evaluation points cannot be redeemed at
-            Orchid Restaurant. Shared-bill visit points go to the host’s wallet.
+            {`Earn 1 point for each ₹100 of settled food per visit. Your wallet keeps points across visits on this device; clearing browser storage loses access. ${words.points} Shared-bill visit points go to the host’s wallet.`}
           </p>
         </div>
       ) : (
@@ -174,10 +173,7 @@ export function UtilityDialog({ dining }: { dining: Dining }) {
                       </button>
                     ))}
                   </div>
-                  <p className="dine-small">
-                    Moves sync across tables every 3 seconds. Share this code with another table using this
-                    installation.
-                  </p>
+                  <p className="dine-small">{`Moves sync across tables every 3 seconds. ${words.gameCode}`}</p>
                   <button
                     className="dine-outline dine-full"
                     disabled={busy === "game" || game.marker !== "X"}

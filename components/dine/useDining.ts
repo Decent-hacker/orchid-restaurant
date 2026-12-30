@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiFetch, errorMessage, guestApi } from "@/lib/client/api";
 import type { Feature } from "@/lib/shared/operations";
 import type { Game, GuestState, MenuItem, Portion, SpiceLevel } from "@/lib/shared/types";
+import type { Wording } from "@/lib/shared/wording";
 import { ALL_DISHES, ALL_SECTIONS, PAGE_SIZE, type Tab, type Utility } from "./constants";
 import { loadRazorpay } from "./razorpay";
 import { fromDesk, KEYS, keepTableCode, keptTableCode, readStored, readText, store, storeText, type TableCode, takeTableCode } from "./storage";
@@ -14,7 +15,7 @@ import { useTableGame } from "./useTableGame";
 const isTable = (value: number) => Number.isInteger(value) && value >= 1 && value <= 12;
 
 /** All state behind the table dining page. */
-export function useDining() {
+export function useDining(words: Wording) {
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [menuLoading, setMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState("");
@@ -520,7 +521,7 @@ export function useDining() {
         key: order.keyId,
         amount: order.amount,
         currency: order.currency,
-        name: "Orchid · private evaluation",
+        name: words.checkout,
         description: order.testMode ? "TEST MODE · no real dining order" : "Table dining bill",
         order_id: order.orderId,
         theme: { color: "#4e1521" },
@@ -718,6 +719,7 @@ export function useDining() {
     vegOnly,
     visibleCount,
     withAddOn,
+    words,
   };
 }
 

@@ -3,7 +3,7 @@
 import { LoaderCircle, UserPlus } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { errorMessage, staffApi } from "@/lib/client/api";
-import type { TeamMember, TeamState } from "@/lib/shared/types";
+import type { MemberRole, TeamMember, TeamState } from "@/lib/shared/types";
 import { EmptyState } from "./parts";
 
 const moment = (at: number) =>
@@ -17,6 +17,7 @@ const lastSeen = (member: TeamMember) => {
 export function TeamPanel() {
   const [team, setTeam] = useState<TeamState | null>(null);
   const [name, setName] = useState("");
+  const [role, setRole] = useState<MemberRole>("full");
   const [issued, setIssued] = useState<{ name: string; key: string } | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -42,14 +43,17 @@ export function TeamPanel() {
   }
   async function add(event: FormEvent) {
     event.preventDefault();
-    if (await change("teamAdd", { name }, "add")) setName("");
+    if (await change("teamAdd", { name, role }, "add")) setName("");
   }
 
   return (
     <>
       <div className="staff-section-heading">
         <h2>Everyone has their own key</h2>
-        <p>The history then shows who did what. Keep the main key for yourself.</p>
+        <p>
+          The history then shows who did what. Keep the main key for yourself. A kitchen key shows the dishes to cook and
+          nothing about guests, bills or settings.
+        </p>
       </div>
       {error && (
         <p className="staff-alert" role="alert">
@@ -72,6 +76,13 @@ export function TeamPanel() {
               Name
               <input required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" />
             </label>
+            <label>
+              Their key opens
+              <select value={role} onChange={(event) => setRole(event.target.value as MemberRole)}>
+                <option value="full">The whole service desk</option>
+                <option value="kitchen">Only the kitchen screen</option>
+              </select>
+            </label>
           </div>
           <button className="staff-secondary" disabled={!!busy || !name.trim()}>
             {busy === "add" ? <LoaderCircle size={16} className="staff-spin" /> : <UserPlus size={16} />}
@@ -87,6 +98,7 @@ export function TeamPanel() {
           {team.members.map((member) => (
             <article key={member.id} className="staff-request staff-operations-card">
               <div>
+                {member.role === "kitchen" && <p className="staff-eyebrow">KITCHEN SCREEN ONLY</p>}
                 <h3>{member.name}</h3>
                 <p>{lastSeen(member)}</p>
               </div>

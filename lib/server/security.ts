@@ -16,6 +16,12 @@ import type { Settings } from "./context";
  */
 export const isProduction = (settings: Settings) => !["development", "test", "staging"].includes(settings.ENVIRONMENT ?? "");
 
+/**
+ * Whether the restaurant has agreed in writing that its guests may use this copy. Until then every page says that it is
+ * a private test, and search engines are asked not to list it.
+ */
+export const openToGuests = (settings: Settings) => settings.ENVIRONMENT === "production" && settings.GUEST_USE_APPROVED === "yes";
+
 const RAZORPAY = '"https://checkout.razorpay.com" "https://api.razorpay.com"';
 export const SITE_HEADERS: Record<string, string> = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -92,10 +98,11 @@ export async function overLimit(request: Request, counter: VisitorLimit | undefi
 }
 
 /** Puts the protective headers on every reply, including the framework's own errors and redirects. */
-export function seal(request: Request, response: Response): Response {
+export function seal(request: Request, response: Response, settings: Settings): Response {
   const sealed = new Response(response.body, response);
   for (const [name, value] of Object.entries(SITE_HEADERS)) sealed.headers.set(name, value);
   if (isApi(request)) sealed.headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  if (!openToGuests(settings)) sealed.headers.set("X-Robots-Tag", "noindex");
   // Pages bring their own policy, with a nonce, from proxy.ts.
   if (isApi(request) || !sealed.headers.has("Content-Security-Policy")) sealed.headers.set("Content-Security-Policy", DATA_POLICY);
   return sealed;

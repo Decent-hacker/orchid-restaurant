@@ -13,8 +13,8 @@ import {
 import { AppError, type Context, isUniqueViolation, rows, type Statement } from "./context";
 import { newCode, newId, sha256 } from "./crypto";
 import { day as readDay, email as readEmail, type Input, integer, oneOf, phone as readPhone, text } from "./input";
-import { challengeKey, emailEnabled, requireHuman, sendEmail } from "./integrations";
-import { limit } from "./limits";
+import { challengeKey, emailEnabled, formsOpen, requireHuman, sendEmail } from "./integrations";
+import { limit, limitReads } from "./limits";
 import { claim, release, suitableTables, takenCells, visitCells } from "./occupancy";
 
 export interface ReservationRow {
@@ -46,6 +46,9 @@ export async function loadPolicy(ctx: Context): Promise<{ policy: BookingPolicy;
     .run();
   return { policy: DEFAULT_POLICY, version: 1 };
 }
+
+/** Online booking needs the team's switch and, on the live site, the bot check. */
+const isOpen = (ctx: Context, policy: BookingPolicy) => policy.enabled && formsOpen(ctx.settings);
 
 const nowMinute = (ctx: Context) => ctx.now / 60_000;
 const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -87,20 +90,23 @@ const readKey = (input: Input) => text(input, "key", { min: 16, max: 80, label: 
 
 /** Both the reference and the private code are needed. One without the other reveals nothing. */
 export async function findBooking(ctx: Context, input: Input) {
-  await limit(ctx, `booking-lookup:${ctx.network}`, 120, 600);
   const id = text(input, "id", { min: 1, max: 40, label: "Booking reference" }).toUpperCase();
   const row = await ctx.db
     .prepare("SELECT * FROM reservations WHERE id = ? AND key_hash = ?")
     .bind(id, await keyHash(text(input, "key", { min: 1, max: 80, label: "Private management code" })))
     .first<ReservationRow>();
-  if (!row) throw new AppError(404, "booking_not_found", "No booking matches that reference and private code.");
+  if (!row) {
+    await limit(ctx, `booking-lookup:${ctx.network}`, 60, 600); // Wrong codes only, for the reason given in tables.ts.
+    throw new AppError(404, "booking_not_found", "No booking matches that reference and private code.");
+  }
+  limitReads(ctx, `booking:${row.id}`, 60);
   return row;
 }
 
 export async function reservationSlots(ctx: Context, input: Input) {
   await limit(ctx, `booking-slots:${ctx.network}`, 240, 600);
   const { policy } = await loadPolicy(ctx);
-  if (!policy.enabled) return { slots: [], enabled: false, challengeKey: null };
+  if (!isOpen(ctx, policy)) return { slots: [], enabled: false, challengeKey: null };
   const day = readDay(input, "day");
   const guests = integer(input, "guests", { min: 1, max: 100, label: "Guests" });
   const own = input.id && input.key ? (await findBooking(ctx, input)).id : "";
@@ -112,7 +118,7 @@ const full = (slots: number[]) =>
   new AppError(409, "slot_full", "This time slot is fully booked. Please choose another available time.", { slots });
 
 async function requireStart(ctx: Context, policy: BookingPolicy, day: string, start: number, guests: number) {
-  if (!policy.enabled) throw closed();
+  if (!isOpen(ctx, policy)) throw closed();
   if (day < todayInKolkata(ctx.now)) throw new AppError(400, "past_date", "Choose a date from today onwards.");
   if (!allowedStarts(ctx, policy, day).includes(start))
     throw new AppError(409, "slot_unavailable", "That time is no longer available. Please choose another available time.");
@@ -144,9 +150,8 @@ export async function createReservation(ctx: Context, input: Input, extras?: Boo
   const repeated = await existing();
   if (repeated) return { booking: publicBooking(repeated) };
 
-  await limit(ctx, `booking-create:${ctx.network}`, 10, 3600);
   const { policy, version } = await loadPolicy(ctx);
-  if (!policy.enabled) throw closed();
+  if (!isOpen(ctx, policy)) throw closed();
   const name = text(input, "name", { min: 1, max: 100, label: "Name" });
   const phone = readPhone(input);
   const email = readEmail(input, "email", false);
@@ -155,8 +160,10 @@ export async function createReservation(ctx: Context, input: Input, extras?: Boo
   const guests = integer(input, "guests", { min: 1, max: 100, label: "Guests" });
   const start = integer(input, "start", { min: 0, max: 1439, label: "Reservation time" });
   await requireStart(ctx, policy, day, start, guests);
-  // A program could otherwise hold every table for weeks under made-up names.
+  // A program could otherwise hold every table for weeks under made-up names. It is turned away before counting, so it
+  // cannot use up what the real guests on the same connection may still do.
   await requireHuman(ctx, input.challengeToken, "booking");
+  await limit(ctx, `booking-create:${ctx.network}`, 10, 3600);
 
   const cells = visitCells(day, start, policy.duration, policy.buffer);
   const taken = await takenCells(ctx, cells[0]!, cells.at(-1)!);
@@ -240,6 +247,7 @@ export async function moveReservation(ctx: Context, input: Input) {
   const row = await findBooking(ctx, input);
   const { policy } = await loadPolicy(ctx);
   requireChangeable(ctx, policy, row);
+  await limit(ctx, `booking-move:${row.id}`, 20, 600);
   const day = readDay(input, "day");
   const start = integer(input, "start", { min: 0, max: 1439, label: "Reservation time" });
   await requireStart(ctx, policy, day, start, row.guests);
@@ -315,7 +323,7 @@ export async function cancelReservation(ctx: Context, input: Input) {
 }
 
 export async function adminConfig(ctx: Context) {
-  return loadPolicy(ctx);
+  return { ...(await loadPolicy(ctx)), formsOpen: formsOpen(ctx.settings) };
 }
 
 /** Checks every rule before saving, because these numbers decide which tables can be promised. */
@@ -335,7 +343,8 @@ function readPolicy(value: unknown): BookingPolicy {
   const duration = minutes("duration", 15, 480, "Visit duration");
   if (open + duration > close) throw invalid("One visit must fit between the opening and closing times.");
   if (!Array.isArray(input.tables) || input.tables.length < 1 || input.tables.length > 60) throw invalid("Add between 1 and 60 tables.");
-  const tables = (input.tables as Input[]).map((table) => ({
+  const entries = (list: unknown[]) => list.map((entry) => (entry ?? {}) as Input);
+  const tables = entries(input.tables).map((table) => ({
     id: text(table, "id", { min: 1, max: 20, label: "Table" }),
     seats: integer(table, "seats", { min: 1, max: 100, label: "Seats" }),
     area: text(table, "area", { max: 60, label: "Area" }),
@@ -343,7 +352,7 @@ function readPolicy(value: unknown): BookingPolicy {
   }));
   if (new Set(tables.map((table) => table.id)).size !== tables.length) throw invalid("Each table needs its own name or number.");
   if (!Array.isArray(input.blocks) || input.blocks.length > 200) throw invalid("Closures are not valid.");
-  const blocks = (input.blocks as Input[]).map((block) => {
+  const blocks = entries(input.blocks).map((block) => {
     const start = integer(block, "start", { min: 0, max: 1439, label: "Closure start" });
     const end = integer(block, "end", { min: 0, max: 1439, label: "Closure end" });
     if (end <= start) throw invalid("A closure must end after it starts.");

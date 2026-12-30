@@ -6,6 +6,9 @@ import { limit } from "./limits";
 
 export const readTable = (input: Input) => integer(input, "table", { min: 1, max: TABLE_COUNT, label: "Table number" });
 
+const card = (ctx: Context, table: number) =>
+  ctx.db.prepare("SELECT code, changed_at FROM table_codes WHERE table_number = ?").bind(table).first<{ code: string; changed_at: number }>();
+
 /** Every table's secret, for staff to print. Missing ones are made here, so a new installation needs no setup. */
 export async function tableCodes(ctx: Context): Promise<Record<number, string>> {
   const load = () => rows<{ table_number: number; code: string }>(ctx.db.prepare("SELECT table_number, code FROM table_codes"));
@@ -26,20 +29,23 @@ export async function tableCodes(ctx: Context): Promise<Record<number, string>> 
  *
  * Only wrong codes are counted against a network. Everybody in the room shares one address, so one person's
  * guesses must never stop the others from sitting down. The codes are far too long to find by guessing.
- * New bills, and codes sent to phones, are counted per table and per code, so a copied code can disturb one table until staff replace it.
  */
-export async function requireTableCode(ctx: Context, table: number, input: Input, counted = "new-bills") {
+export async function requireTableCode(ctx: Context, table: number, input: Input) {
   const code = text(input, "tableCode", { max: 20, label: "Table code" }).toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!code) throw new AppError(403, "table_code_needed", "Scan the QR code on your table, or type the table code printed on its card.");
-  const row = await ctx.db
-    .prepare("SELECT code, changed_at FROM table_codes WHERE table_number = ?")
-    .bind(table)
-    .first<{ code: string; changed_at: number }>();
+  const row = await card(ctx, table);
   if (!row || !(await sameSecret(code, row.code))) {
     await limit(ctx, `table-code:${ctx.network}`, 30, 600);
     throw new AppError(403, "table_code_not_valid", `That code is not valid for table ${table}. Scan the QR code on your table again, or ask the team.`);
   }
-  await limit(ctx, `${counted}:${table}:${row.changed_at}`, 40, 600);
+}
+
+/**
+ * Counts what a photographed card or a passed-on invite could be misused for: new bills, and codes sent to phones.
+ * Every table has its own count, so one table never uses up what the others need. A new card starts a new count.
+ */
+export async function limitTable(ctx: Context, table: number, what: string, max: number, seconds: number, message?: string) {
+  await limit(ctx, `${what}:${table}:${(await card(ctx, table))?.changed_at ?? 0}`, max, seconds, message);
 }
 
 /** For a card that was photographed or lost. Guests who are already seated keep their bill. */

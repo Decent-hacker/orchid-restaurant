@@ -12,7 +12,7 @@ const QR_STYLE = {
   errorCorrectionLevel: "M",
 } as const;
 
-export function TableQrCodes({ codes: secrets, busy, onAction }: { codes: Record<number, string>; busy: string; onAction: StaffAction }) {
+export function TableQrCodes({ codes: secrets, note, busy, onAction }: { codes: Record<number, string>; note: string; busy: string; onAction: StaffAction }) {
   // The desk reads these again every few seconds. The pictures are drawn again only when a code really changed.
   const links = TABLES.map((table) => tableLink(table, secrets[table] ?? "")).join(" ");
   const [origin, setOrigin] = useState("");
@@ -61,9 +61,7 @@ export function TableQrCodes({ codes: secrets, busy, onAction }: { codes: Record
           {" Print table cards"}
         </button>
       </div>
-      <p className="staff-qr-note">
-        These codes open this private evaluation site. They are not ready for use in the live restaurant.
-      </p>
+      {note && <p className="staff-qr-note">{note}</p>}
       {error && (
         <div className="staff-alert" role="alert">
           <span>{error}</span>

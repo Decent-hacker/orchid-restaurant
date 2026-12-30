@@ -5,7 +5,7 @@ import { AppError, type Context, isUniqueViolation, rows } from "./context";
 import { newId, sha256 } from "./crypto";
 import { graceMinutes, isOn } from "./features";
 import { day as readDay, type Input, integer, oneOf, text } from "./input";
-import { limit } from "./limits";
+import { limit, limitReads } from "./limits";
 import { cellsBetween, claim, expireHolds, release, suitableTables } from "./occupancy";
 import { adminRow, type BookingExtras, findBooking, loadPolicy, publicBooking, rebook, type ReservationRow } from "./reservations";
 
@@ -30,13 +30,16 @@ export async function arrivalLink(ctx: Context, input: Input) {
 }
 
 export async function checkIn(ctx: Context, input: Input) {
-  await limit(ctx, `check-in:${ctx.network}`, 30, 600);
   const token = text(input, "token", { min: 1, max: 80, label: "Check-in link" });
   const row = await ctx.db
     .prepare("SELECT * FROM reservations WHERE arrival_hash = ?")
     .bind(await sha256(`arrival:${token}`))
     .first<ReservationRow>();
-  if (!row) throw new AppError(404, "link_not_valid", "This check-in link is not valid. Show your booking reference to the team.");
+  if (!row) {
+    await limit(ctx, `check-in:${ctx.network}`, 30, 600); // Wrong links only, for the reason given in tables.ts.
+    throw new AppError(404, "link_not_valid", "This check-in link is not valid. Show your booking reference to the team.");
+  }
+  limitReads(ctx, `check-in:${row.id}`, 30);
   if (row.status !== "pending" && row.status !== "confirmed")
     throw new AppError(409, "booking_closed", `This booking is ${row.status}. Please speak to the team.`);
   if (!row.arrived_at && input.confirm === true) {

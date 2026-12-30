@@ -3,6 +3,7 @@
 import { BellRing, Check, ChefHat, ChevronDown, type LucideIcon, ReceiptText, ShoppingBag, UtensilsCrossed, X } from "lucide-react";
 import Link from "next/link";
 import { formatPrice } from "@/lib/shared/money";
+import { wording } from "@/lib/shared/wording";
 import { BillPanel } from "./BillPanel";
 import { CartPanel } from "./CartPanel";
 import { DishDialog } from "./DishDialog";
@@ -23,8 +24,9 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "bill", label: "Your bill", icon: ReceiptText },
 ];
 
-export function DineExperience() {
-  const dining = useDining();
+export function DineExperience({ approved }: { approved: boolean }) {
+  const words = wording(approved);
+  const dining = useDining(words);
   const {
     cartCount,
     cartOpen,
@@ -51,10 +53,7 @@ export function DineExperience() {
   } = dining;
   return (
     <div className="dine-app">
-      <div className="dine-demo-banner">
-        PRIVATE EVALUATION · Menu reference prices. Orders reach this installation’s staff workspace, not
-        Orchid Restaurant.
-      </div>
+      {words.dineBanner && <div className="dine-demo-banner">{words.dineBanner}</div>}
       <header className="dine-header">
         <Link prefetch={false} href="/" className="dine-wordmark">
           orchid<span>RESTAURANT</span>

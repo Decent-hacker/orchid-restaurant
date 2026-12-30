@@ -139,6 +139,15 @@ None of these has been done yet. They need the account and a public staging addr
 | Refund the test payment in the dashboard | Staff see the refund under Payments. The bill does not change by itself |
 | Put the test keys on the production copy | Online payment stays hidden |
 
+## On the live address, before the first guest
+
+| Do this | Expect |
+| --- | --- |
+| Open `/`, `/dine`, `/privacy` and `/staff` after `GUEST_USE_APPROVED=yes` | No page says private, test or evaluation |
+| Open Staff, Reservations with the Turnstile keys missing | A note says why online booking is closed. A visitor sees no free times |
+| Set the keys and book a table on a phone | The booking arrives, and Turnstile's dashboard counts one check |
+| Sign in on the kitchen tablet with a kitchen key | Only the kitchen screen, without names, prices or bills |
+
 ## Shared tables, only when the switch is on
 
 | Do this | Expect |

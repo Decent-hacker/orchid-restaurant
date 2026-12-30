@@ -8,6 +8,7 @@ import { formatPrice } from "@/lib/shared/money";
 import { elapsed } from "@/lib/shared/time";
 import type { Feature } from "@/lib/shared/operations";
 import type { PaymentReview, StaffState } from "@/lib/shared/types";
+import { wording } from "@/lib/shared/wording";
 import { BillCard } from "./BillCard";
 import { FloorPlan } from "./FloorPlan";
 import { ArrivalsPanel, IssuesPanel, PreordersPanel, WaitlistPanel } from "./OperationsPanels";
@@ -55,11 +56,12 @@ const REVIEW: Record<PaymentReview["kind"], string> = {
 };
 
 /** The protected staff page: sign-in, then its sections fed by one live read. */
-export function StaffWorkspace() {
+export function StaffWorkspace({ approved }: { approved: boolean }) {
+  const words = wording(approved);
   const [data, setData] = useState<StaffState | null>(null);
   const [phase, setPhase] = useState<"loading" | "login" | "ready">("loading");
   const [staffKey, setStaffKey] = useState("");
-  const [section, setSection] = useState<Section>("floor");
+  const [chosen, setSection] = useState<Section>("floor");
   const [station, setStation] = useState(ALL_STATIONS);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,11 +162,15 @@ export function StaffWorkspace() {
   }
   const operations = data?.operations ?? null;
   const alerts = useStaffAlerts(data);
-  const sections = [
-    ...SECTIONS,
-    ...LATER_SECTIONS.filter((entry) => operations?.features.includes(entry.id)),
-    ...(data?.me.owner ? [TEAM_SECTION] : []),
-  ];
+  const kitchenOnly = data?.me.role === "kitchen";
+  const section = kitchenOnly ? "kitchen" : chosen;
+  const sections = kitchenOnly
+    ? SECTIONS.filter((entry) => entry.id === "kitchen")
+    : [
+        ...SECTIONS,
+        ...LATER_SECTIONS.filter((entry) => operations?.features.includes(entry.id)),
+        ...(data?.me.role === "owner" ? [TEAM_SECTION] : []),
+      ];
   const badges: Partial<Record<Section, number>> = {
     orders: data?.orders.filter((order) => order.status === "submitted").length,
     requests: (data?.requests.length ?? 0) + (operations?.issues.length ?? 0) + (operations?.joins.length ?? 0),
@@ -197,9 +203,7 @@ export function StaffWorkspace() {
           <ExternalLink size={15} />
         </Link>
       </header>
-      <div className="staff-evaluation">
-        Private evaluation installation · Orders here do not reach Orchid Restaurant’s real kitchen.
-      </div>
+      {words.staffBanner && <div className="staff-evaluation">{words.staffBanner}</div>}
       {phase === "loading" ? (
         <main id="main" className="staff-auth">
           <LoaderCircle className="staff-spin" />
@@ -234,7 +238,7 @@ export function StaffWorkspace() {
               {" Sign in securely"}
             </button>
           </form>
-          <p className="staff-auth-note">Access is restricted. Ask the installation owner for a staff key.</p>
+          <p className="staff-auth-note">{words.staffKey}</p>
           {error && (
             <div role="alert" className="staff-alert">
               {error}
@@ -322,12 +326,14 @@ export function StaffWorkspace() {
             )}
             {data && (
               <>
-                <section className="staff-stats" aria-label="Live service summary">
-                  <Stat label="Active tables" value={String(data.stats.activeTables)} />
-                  <Stat label="Incoming orders" value={String(data.stats.pendingOrders)} />
-                  <Stat label="Guest requests" value={String(data.stats.openRequests)} />
-                  <Stat label="Settled revenue" value={formatPrice(data.stats.revenue)} />
-                </section>
+                {!kitchenOnly && (
+                  <section className="staff-stats" aria-label="Live service summary">
+                    <Stat label="Active tables" value={String(data.stats.activeTables)} />
+                    <Stat label="Incoming orders" value={String(data.stats.pendingOrders)} />
+                    <Stat label="Guest requests" value={String(data.stats.openRequests)} />
+                    <Stat label="Settled revenue" value={formatPrice(data.stats.revenue)} />
+                  </section>
+                )}
                 {operations?.phoneCheck === "off" && (
                   <div className="staff-alert" role="alert">
                     Guests cannot confirm a mobile number, because no text message service is set up. Until then, open the guest
@@ -376,13 +382,13 @@ export function StaffWorkspace() {
                     {onPass.length ? (
                       <div className="staff-order-grid">
                         {onPass.map((order) => (
-                          <OrderCard key={order.id} order={order} now={now} busy={busy} onAction={act} />
+                          <OrderCard key={order.id} order={order} now={now} busy={busy} onAction={act} kitchenOnly={kitchenOnly} />
                         ))}
                       </div>
                     ) : (
                       <EmptyState
                         title="A clear kitchen"
-                        description="Approved orders appear here, grouped by cooking station. Mark ready, then served."
+                        description={`Approved orders appear here, grouped by cooking station. ${kitchenOnly ? "Mark each one ready when it is done." : "Mark ready, then served."}`}
                       />
                     )}
                   </>
@@ -505,9 +511,9 @@ export function StaffWorkspace() {
                 {operations && section === "waitlist" && <WaitlistPanel operations={operations} now={now} busy={busy} onAction={act} />}
                 {operations && section === "preorders" && <PreordersPanel operations={operations} now={now} busy={busy} onAction={act} />}
                 {section === "reservations" && <ReservationDesk />}
-                {section === "qr" && <TableQrCodes codes={data.tableCodes} busy={busy} onAction={act} />}
+                {section === "qr" && <TableQrCodes codes={data.tableCodes} note={words.tableCards} busy={busy} onAction={act} />}
                 {section === "menu" && <MenuEditor />}
-                {section === "team" && data.me.owner && <TeamPanel />}
+                {section === "team" && data.me.role === "owner" && <TeamPanel />}
               </>
             )}
           </main>

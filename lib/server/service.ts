@@ -54,6 +54,6 @@ export const openIssues = (ctx: Context) =>
   rows<StaffIssue>(
     ctx.db.prepare(
       `SELECT i.id, i.category, i.message, i.status, i.created_at AS createdAt, v.table_number AS tableNumber
-       FROM guest_issues i JOIN visits v ON v.id = i.visit_id WHERE i.status <> 'resolved' ORDER BY i.created_at LIMIT 100`,
+       FROM guest_issues i JOIN visits v ON v.id = i.visit_id WHERE i.status IN ('open', 'acknowledged') ORDER BY i.created_at LIMIT 100`,
     ),
   );

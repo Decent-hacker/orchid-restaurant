@@ -406,10 +406,10 @@ describe("the front door (worker.ts)", () => {
 
   it("puts the same protection on every kind of reply, and keeps what the reply carried", async () => {
     const cookies = new Headers([["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"]]);
-    const api = seal(ask("/api/restaurant"), new Response("{}", { status: 201, headers: cookies }));
+    const api = seal(ask("/api/restaurant"), new Response("{}", { status: 201, headers: cookies }), {});
     expect([api.status, await api.text(), api.headers.getSetCookie()]).toEqual([201, "{}", ["a=1", "b=2"]]);
-    const page = seal(ask("/"), new Response("", { headers: { "Content-Security-Policy": "default-src 'self'" } }));
-    const moved = seal(ask("/staff/"), Response.redirect(`${site}/staff`, 308));
+    const page = seal(ask("/"), new Response("", { headers: { "Content-Security-Policy": "default-src 'self'" } }), {});
+    const moved = seal(ask("/staff/"), Response.redirect(`${site}/staff`, 308), {});
     for (const reply of [api, page, moved]) for (const [name, value] of Object.entries(SITE_HEADERS)) expect(reply.headers.get(name), name).toBe(value);
     expect(page.headers.get("Content-Security-Policy")).toBe("default-src 'self'");
     for (const reply of [api, moved]) expect(reply.headers.get("Content-Security-Policy")).toContain("default-src 'none'");

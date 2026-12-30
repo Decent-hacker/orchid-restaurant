@@ -2,12 +2,12 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { bookingApi, errorMessage } from "@/lib/client/api";
-import { holdMinutesLeft, type WaitEntry } from "@/lib/shared/operations";
+import { holdMinutesLeft, WAITLIST_CLOSED, type WaitEntry } from "@/lib/shared/operations";
 import { HumanCheck } from "../HumanCheck";
 import { PrivatePage, usePrivateCode } from "./PrivatePage";
 
 /** Join form without a code, private status page with one. */
-export function WaitlistPage({ siteKey }: { siteKey: string | null }) {
+export function WaitlistPage({ siteKey, open }: { siteKey: string | null; open: boolean }) {
   const key = usePrivateCode();
   const [entry, setEntry] = useState<WaitEntry | null>(null);
   const [error, setError] = useState("");
@@ -65,7 +65,8 @@ export function WaitlistPage({ siteKey }: { siteKey: string | null }) {
   const minutes = entry?.offerExpiresAt ? holdMinutesLeft(entry.offerExpiresAt, now) : 0;
   return (
     <PrivatePage title={key ? "Your place in line" : "Join the waitlist"}>
-      {key === "" && (
+      {key === "" && !open && <p>{WAITLIST_CLOSED}</p>}
+      {key === "" && open && (
         <form onSubmit={(event) => void join(event)}>
           <p>For guests at the restaurant now. Keep this page open: we do not send messages.</p>
           <label>

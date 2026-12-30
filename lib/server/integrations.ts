@@ -23,6 +23,11 @@ export function paymentMode(settings: Settings): "off" | "test" | "live" {
 
 export const challengeKey = (settings: Settings) =>
   settings.TURNSTILE_SITE_KEY && settings.TURNSTILE_SECRET_KEY ? settings.TURNSTILE_SITE_KEY : null;
+/**
+ * Whether strangers may book a table or join the waitlist online. Both work from anywhere, so a program could fill every
+ * table for weeks. The live site therefore keeps them closed until the bot check is set up.
+ */
+export const formsOpen = (settings: Settings) => !isProduction(settings) || challengeKey(settings) !== null;
 export const emailEnabled = (settings: Settings) => Boolean(settings.RESEND_API_KEY && settings.RECEIPT_FROM);
 
 /**
@@ -99,10 +104,10 @@ export const webhookSignatureValid = async (ctx: Context, rawBody: string, signa
 
 /** Validates the bot check with Cloudflare. The token must be for this site and this action, and works once. */
 export async function requireHuman(ctx: Context, token: unknown, action: "checkout" | "booking" | "waitlist") {
-  if (!challengeKey(ctx.settings)) return;
+  if (!challengeKey(ctx.settings) && formsOpen(ctx.settings)) return;
   const what = action === "checkout" ? "Checkout verification" : "The security check";
   const refused = new AppError(403, "challenge_failed", `${what} failed. Please try again.`);
-  if (typeof token !== "string" || !token || token.length > 2048) throw refused;
+  if (!challengeKey(ctx.settings) || typeof token !== "string" || !token || token.length > 2048) throw refused;
   let result: { success?: boolean; hostname?: string; action?: string };
   try {
     const response = await ctx.fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {

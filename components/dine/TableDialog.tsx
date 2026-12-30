@@ -7,7 +7,7 @@ import { SeatCheck, WaitingForHost } from "./SeatCheck";
 import type { Dining } from "./useDining";
 
 export function TableDialog({ dining }: { dining: Dining }) {
-  const { askForCode, codeKnown, error, inviteCode, joining, seatCheck, setInviteCode, setTableChoice, setTableCode, setTableOpen, sharedTable, tableChoice, tableCode, takeSeat } =
+  const { askForCode, codeKnown, error, inviteCode, joining, seatCheck, setInviteCode, setTableChoice, setTableCode, setTableOpen, sharedTable, tableChoice, tableCode, takeSeat, words } =
     dining;
   /** A shared table first sends a code to the guest's phone. */
   const needsCode = sharedTable && !seatCheck.known && !seatCheck.sent;
@@ -58,10 +58,7 @@ export function TableDialog({ dining }: { dining: Dining }) {
         />
       </label>
       {sharedTable && <SeatCheck dining={dining} />}
-      <p className="dine-small">
-        Joining gives you access to the table’s shared orders, bill and payments. This private installation
-        does not send orders to Orchid Restaurant’s real kitchen.
-      </p>
+      <p className="dine-small">{words.joining}</p>
       {error && (
         <p className="dine-inline-error" role="alert">
           {error}

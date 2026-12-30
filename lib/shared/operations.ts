@@ -17,6 +17,7 @@ export const OCCASIONS = ["Birthday", "Anniversary", "Family gathering", "Busine
 export const EXTRA_REQUESTS = ["cutlery", "other"] as const;
 export const ISSUE_CATEGORIES = ["Food", "Service", "Bill", "Cleanliness", "Something else"] as const;
 
+export const WAITLIST_CLOSED = "The online waitlist is closed. Please speak to the team.";
 export type WaitStatus = "waiting" | "offered" | "seated" | "completed" | "expired" | "left";
 /** What the waiting party sees through its private link. */
 export interface WaitEntry {
@@ -89,4 +90,6 @@ export interface Operations {
   joins: JoinRequest[];
   /** How mobile numbers are checked. Null while shared tables are off. */
   phoneCheck: "sms" | "test" | "off" | null;
+  /** False on a live site without the bot check. Guests then cannot book or join the waitlist online. */
+  formsOpen: boolean;
 }

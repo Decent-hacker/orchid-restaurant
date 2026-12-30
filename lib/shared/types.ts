@@ -160,6 +160,7 @@ export interface Quiz {
   answered: boolean;
 }
 
+/** `items` is empty once the bill is settled. The desk then shows the total only. */
 export interface StaffOrder extends GuestOrder {
   sessionId: string;
   tableNumber: number;
@@ -200,10 +201,14 @@ export interface PaymentReview {
   receivedAt: number;
   tableNumber: number | null;
 }
+/** What a key opens. The main key also manages the team, and a kitchen key opens the kitchen screen and nothing else. */
+export type StaffRole = "owner" | "full" | "kitchen";
+export type MemberRole = Exclude<StaffRole, "owner">;
 /** Somebody who signs in with a key of their own. */
 export interface TeamMember {
   id: string;
   name: string;
+  role: MemberRole;
   createdAt: number;
   lastSignIn: number | null;
   signedIn: boolean;
@@ -215,7 +220,7 @@ export interface TeamState {
 }
 export interface StaffState {
   /** Who is signed in on this browser. The name is null for the main key. */
-  me: { name: string | null; owner: boolean };
+  me: { name: string | null; role: StaffRole };
   orders: StaffOrder[];
   requests: StaffRequest[];
   sessions: StaffSession[];

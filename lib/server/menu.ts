@@ -2,6 +2,7 @@ import type { MenuItem } from "../shared/types";
 import { AppError, type Context, rows } from "./context";
 import { enabledFeatures } from "./features";
 import { type Input, paise, text } from "./input";
+import { openToGuests } from "./security";
 import catalog from "../../data/catalog.json";
 
 export interface Dish {
@@ -116,7 +117,7 @@ export const publicDish = (dish: Dish): MenuItem => ({
 });
 
 export async function menuResponse(ctx: Context) {
-  return { items: (await loadMenu(ctx)).map(publicDish), demonstration: true, source: catalog.source, features: enabledFeatures(ctx) };
+  return { items: (await loadMenu(ctx)).map(publicDish), demonstration: !openToGuests(ctx.settings), source: catalog.source, features: enabledFeatures(ctx) };
 }
 
 export async function updateDish(ctx: Context, actor: string, input: Input) {

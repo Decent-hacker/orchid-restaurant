@@ -1,10 +1,10 @@
-import { HOLD_MINUTES, type StaffWait, type WaitEntry, type WaitStatus } from "../shared/operations";
+import { HOLD_MINUTES, type StaffWait, WAITLIST_CLOSED, type WaitEntry, type WaitStatus } from "../shared/operations";
 import { record } from "./audit";
 import { AppError, type Context, isUniqueViolation, rows } from "./context";
 import { newId, sha256 } from "./crypto";
 import { type Input, integer, phone, text } from "./input";
-import { requireHuman } from "./integrations";
-import { limit } from "./limits";
+import { formsOpen, requireHuman } from "./integrations";
+import { limit, limitReads } from "./limits";
 import { cellsBetween, claim, expireHolds, release, suitableTables, takenCells } from "./occupancy";
 import { loadPolicy } from "./reservations";
 
@@ -36,42 +36,58 @@ const entry = (row: WaitRow): WaitEntry => ({
   offerExpiresAt: row.status === "offered" ? row.offer_expires_at : null,
 });
 
+/** Far more than a restaurant this size seats in an evening, and few enough for staff to see every one of them. */
+const MOST_WAITING = 60;
+const HAS_ROOM = `(SELECT COUNT(*) FROM waitlist WHERE status IN ('waiting', 'offered')) < ${MOST_WAITING}`;
+const listFull = () => new AppError(409, "waitlist_full", "The waitlist is full right now. Please speak to the team.");
+
 const hash = (input: Input) => sha256(`waitlist:${text(input, "key", { min: 16, max: 80, label: "Private link" })}`);
 
-/** The private link is the only way in. Names and phone numbers are never searchable from outside. */
+/**
+ * The private link is the only way in. Names and phone numbers are never searchable from outside. Everybody in the
+ * room shares one address, so only wrong links count against it. A right one has an allowance of its own.
+ */
 async function findParty(ctx: Context, input: Input) {
+  const keyHash = await hash(input);
   await expireHolds(ctx);
-  const row = await ctx.db.prepare(`${SELECT} WHERE w.key_hash = ?`).bind(await hash(input)).first<WaitRow>();
-  if (!row) throw new AppError(404, "link_not_valid", "This waitlist link is not valid. Please ask the team.");
+  const row = await ctx.db.prepare(`${SELECT} WHERE w.key_hash = ?`).bind(keyHash).first<WaitRow>();
+  if (!row) {
+    await limit(ctx, `waitlist-link:${ctx.network}`, 60, 600);
+    throw new AppError(404, "link_not_valid", "This waitlist link is not valid. Please ask the team.");
+  }
+  limitReads(ctx, `waitlist:${row.id}`, 60);
   return row;
 }
 
 export async function joinWaitlist(ctx: Context, input: Input) {
   const keyHash = await hash(input);
-  const known = await ctx.db.prepare("SELECT 1 AS found FROM waitlist WHERE key_hash = ?").bind(keyHash).first();
-  if (!known) {
-    await limit(ctx, `waitlist-join:${ctx.network}`, 40, 3600);
+  const joined = () => ctx.db.prepare("SELECT 1 AS found FROM waitlist WHERE key_hash = ?").bind(keyHash).first();
+  if (!(await joined())) {
+    if (!formsOpen(ctx.settings)) throw new AppError(409, "waitlist_closed", WAITLIST_CLOSED);
     const name = text(input, "name", { min: 1, max: 100, label: "Name" });
     const guests = integer(input, "guests", { min: 1, max: 100, label: "Guests" });
+    const number = phone(input);
+    const seating = text(input, "seating", { max: 60, label: "Seating request" });
     const { policy } = await loadPolicy(ctx);
     if (!suitableTables(policy, guests).length)
       throw new AppError(409, "party_too_large", "No single table seats a party of this size. Please speak to the team.");
+    // A program must not use up what the guests on the same Wi-Fi may still do, so it is turned away before counting.
     await requireHuman(ctx, input.challengeToken, "waitlist");
+    await limit(ctx, `waitlist-join:${ctx.network}`, 40, 3600);
+    await expireHolds(ctx);
     await ctx.db
       .prepare(
-        `INSERT INTO waitlist (id, key_hash, name, phone, guests, seating, status, joined_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)
-         ON CONFLICT (key_hash) DO NOTHING`,
+        `INSERT INTO waitlist (id, key_hash, name, phone, guests, seating, status, joined_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ?, 'waiting', ?, ? WHERE ${HAS_ROOM} ON CONFLICT (key_hash) DO NOTHING`,
       )
-      .bind(newId(), keyHash, name, phone(input), guests, text(input, "seating", { max: 60, label: "Seating request" }), ctx.now, ctx.now)
+      .bind(newId(), keyHash, name, number, guests, seating, ctx.now, ctx.now)
       .run();
+    if (!(await joined())) throw listFull();
   }
   return { entry: entry(await findParty(ctx, input)) };
 }
 
-export async function waitlistStatus(ctx: Context, input: Input) {
-  await limit(ctx, `waitlist-status:${ctx.network}`, 600, 600);
-  return { entry: entry(await findParty(ctx, input)) };
-}
+export const waitlistStatus = async (ctx: Context, input: Input) => ({ entry: entry(await findParty(ctx, input)) });
 
 const changed = () => new AppError(409, "waitlist_changed", "This party changed in the meantime. Refresh and try again.");
 
@@ -102,7 +118,10 @@ export async function leaveWaitlist(ctx: Context, input: Input) {
 /** After a missed offer the party goes to the end of the list. */
 export async function rejoinWaitlist(ctx: Context, input: Input) {
   const row = await findParty(ctx, input);
-  if (row.status !== "waiting") await advance(ctx, row, ["expired", "left"], "waiting", { rejoinedAt: ctx.now });
+  if (row.status !== "waiting") {
+    if (!(await ctx.db.prepare(`SELECT 1 AS room WHERE ${HAS_ROOM}`).first())) throw listFull();
+    await advance(ctx, row, ["expired", "left"], "waiting", { rejoinedAt: ctx.now });
+  }
   return { entry: entry(await findParty(ctx, input)) };
 }
 

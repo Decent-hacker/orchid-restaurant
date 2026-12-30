@@ -43,7 +43,7 @@ Codes are sent through [MSG91 SendOTP](https://docs.msg91.com/otp/sendotp). Set 
 
 Staff seat a guest without a mobile number from the floor overview: choose the table, Open guest menu, then "seat this guest without a number". This works only in a browser that is signed in as staff, and the history records it. Each table opened this way keeps its own seat and basket, so one tablet can serve several tables. The page forgets the guest's name and number once they are seated.
 
-Limits: 6 digits, valid 5 minutes, 5 tries, one use. A new code after 30 seconds, 5 in 30 minutes and 10 a day for one number, 40 in 10 minutes for one table, 1,000 a day for the restaurant. Indian mobile numbers only. A code is sent only to somebody with the table's code or an invite. A confirmed number is remembered on that browser for 30 days.
+Limits: 6 digits, valid 5 minutes, 5 tries, one use. A new code after 30 seconds, 5 in 30 minutes and 10 a day for one number, 40 in 10 minutes and 83 a day for one table, 1,000 a day for the restaurant. Indian mobile numbers only. A code is sent only to somebody with the table's code or an invite. A confirmed number is remembered on that browser for 30 days.
 
 ## Actions
 
@@ -67,7 +67,9 @@ All are `POST /api/restaurant`. The existing `session`, `joinSession` and `invit
 
 `migrations/0012_guests_left.sql` adds the column `visits.left_at` and builds the index for one open bill per table again, without the bills of guests who left.
 
-`migrations/0010_staff_members.sql` adds the staff keys.
+`migrations/0010_staff_members.sql` adds the staff keys, and `migrations/0014_kitchen_keys.sql` the smaller key for the kitchen.
+
+`migrations/0015_forget_guests.sql` adds the column `visits.cleared_at` for bills whose names were removed. `0013` and `0016` add indexes and one stored total, so requests stay quick after years.
 
 ## Switching it off
 
@@ -75,7 +77,7 @@ Remove `sharedtable` from `OPERATIONS_FEATURES` and restart. Guests who are seat
 
 ## Known limits
 
-- The names and numbers are kept until somebody deletes them. How long to keep them is a decision for the restaurant. [Running and releasing](operations.md) has the commands.
+- The names and numbers are kept until somebody deletes them, or until `GUEST_DATA_DAYS` is set. How long to keep them is a decision for the restaurant. [Running and releasing](operations.md) has both.
 - If the host has left, staff press Make host for another guest. The app does not guess.
 - A table where nobody ordered is free again after 15 minutes without any open phone. A table with an order never is. Staff press "Guests left without paying". The bill then stays under Payments until somebody pays it. There is no way to write it off, because that is a decision for the restaurant.
 - The host cannot send a guest away again after letting them in. Staff cannot either, except by closing the whole visit.

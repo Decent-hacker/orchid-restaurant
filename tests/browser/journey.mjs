@@ -622,6 +622,7 @@ try {
   const phones = { Asha: asha, Ravi: ravi, Priya: priya, Rohit: rohit };
   const others = (name) => Object.keys(PHONES).filter((entry) => entry !== name);
   let personalKey = "";
+  let kitchenKey = "";
   const readCode = (phone) => phone.until(() => /Your code is (\d{6})/.exec(document.querySelector("[role=dialog]")?.innerText)?.[1], "a code");
   const introduce = async (phone, name, table = 5) => {
     await phone.goto(card(table));
@@ -937,6 +938,38 @@ try {
     assert.equal(count("SELECT COUNT(DISTINCT v.table_number) FROM visits v JOIN orders o ON o.visit_id = v.id WHERE v.status = 'open' AND v.table_number IN (3, 4)"), 2);
   });
 
+  await partyStep("kitchen key", "the kitchen sees what to cook, and nothing about guests or money", async () => {
+    await staff.goto(`${site}/staff`);
+    await section("Team");
+    await staff.fill("Name", "Cook", "main");
+    await staff.fill("Their key opens", "kitchen", "main");
+    await staff.click("Add", "main");
+    kitchenKey = await staff.until(() => /[A-Z0-9]{4}(-[A-Z0-9]{4}){3}/.exec(document.querySelector(".staff-team-key")?.innerText)?.[0], "the kitchen key");
+    await staff.see("KITCHEN SCREEN ONLY");
+    await audit(staff, "staff team with a kitchen key");
+    await section("Incoming orders");
+    await staff.click("Send to kitchen", "main");
+    await staff.see("updated.");
+    const kitchen = await browser.page("kitchen", 1024, 768);
+    pages.push(kitchen);
+    await kitchen.goto(`${site}/staff`);
+    await kitchen.fill("Staff access key", kitchenKey);
+    await kitchen.click("Sign in securely");
+    await kitchen.see("Staff workspace · Cook");
+    await kitchen.see("1×");
+    const seen = await kitchen.text(".staff-shell");
+    assert.ok(/Biryani|Rasgulla/.test(seen), "no dish to cook");
+    assert.ok(!/₹|Grandfather|Grandmother|Total|Settled revenue|Active tables/.test(seen), `the kitchen sees too much: ${seen}`);
+    assert.deepEqual(await kitchen.run(() => [...document.querySelectorAll(".staff-sidebar nav button")].map((button) => button.innerText.trim())), ["Kitchen"]);
+    await audit(kitchen, "staff kitchen only");
+    await kitchen.click("Mark all stations ready", "main");
+    await kitchen.see("updated.");
+    assert.equal(count("SELECT COUNT(*) FROM orders o JOIN visits v ON v.id = o.visit_id WHERE v.table_number IN (3, 4) AND o.status = 'ready'"), 1);
+    assert.equal(await kitchen.run(() => Boolean(window.__t.button("Mark served", "main"))), false);
+    await section("Kitchen");
+    await staff.see("Mark served", "main");
+  });
+
   await partyStep("guests left", "an unpaid bill does not keep the next guests from the table", async () => {
     // A quick guest on a slow connection taps before the page knows that a table asks for a number. The number that
     // was confirmed earlier must survive that.
@@ -969,7 +1002,7 @@ try {
     const text = (await Promise.all([...assets].map((url) => fetch(url).then((reply) => reply.text())))).join("\n");
     assert.ok(assets.size > 5, "no assets were checked");
     for (const secret of [staffKey, "STAFF_ACCESS_KEY", "RAZORPAY_KEY_SECRET", "RESEND_API_KEY", "TURNSTILE_SECRET_KEY"]) assert.ok(!text.includes(secret), `${secret.slice(0, 8)}… is in a browser file`);
-    for (const secret of [staffKey, personalKey, ...Object.values(PHONES), "Birthday surprise", "9000000001", "Ravi Test", "Less oil", invite, reference].filter(Boolean)) assert.ok(!log.join("").includes(secret), "a private value is in the server log");
+    for (const secret of [staffKey, personalKey, kitchenKey, ...Object.values(PHONES), "Birthday surprise", "9000000001", "Ravi Test", "Less oil", invite, reference].filter(Boolean)) assert.ok(!log.join("").includes(secret), "a private value is in the server log");
   });
 
   // A refused sign-in, the wrong-table invite, the offline moment, ended visits and the signed-out read are expected.
@@ -988,6 +1021,10 @@ try {
   writeFileSync(`${results}/report.json`, JSON.stringify(report, null, 2));
   await browser.close();
   stopServer();
-  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    // Windows can hold a file a little longer. The next run empties the folder first.
+  }
   console.log(`${report.result}. Report: ${results}/report.json`);
 }

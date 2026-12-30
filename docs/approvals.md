@@ -36,14 +36,14 @@ Every dish stores its source, label and link in `data/catalog.json`.
 | Wi-Fi | "Ask the team" message until set |
 | Coupons | None |
 | Several guests on one bill | Off. When on, a mobile number is needed, and the host or staff let each guest in |
-| Keeping guests' names and mobile numbers | No limit set. They stay until deleted by hand |
+| Keeping guests' names and mobile numbers | No limit set. They stay until deleted by hand. Any number from 30 to 3650 days can be set in `GUEST_DATA_DAYS` |
 
 ## Services not tested with their real test accounts
 
 | Service | Needed | State now |
 | --- | --- | --- |
 | Razorpay | Test keys and a webhook secret, and a public staging address | Hidden. Tested only against a stand-in |
-| Turnstile | Site key and secret | Hidden. Tested only against a stand-in |
+| Turnstile | Site key and secret | Hidden. Tested only against a stand-in. Online booking and the waitlist stay closed on the live site until it is set |
 | Resend | API key and approved sender | Hidden. Tested only against a stand-in |
 | MSG91 text messages | Account, `MSG91_AUTH_KEY`, an approved template and its id | Test copies show the code on the page. Production refuses guests until it is set. Tested only against a stand-in |
 
@@ -58,4 +58,6 @@ Every dish stores its source, label and link in `data/catalog.json`.
 | How long to keep guests' mobile numbers | | |
 | What to do with bills of guests who left without paying | | |
 | Staff accounts and kitchen stations | | |
+| Privacy page and dining terms, read as they stand | | |
+| Guest use, which takes away the "private test" sentences (`GUEST_USE_APPROVED`) | | |
 | Public release | | |

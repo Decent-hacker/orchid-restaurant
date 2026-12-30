@@ -14,35 +14,41 @@ const seed = readFileSync(new URL("seed/catalog.sql", root), "utf8");
 
 class LocalStatement implements Statement {
   constructor(
-    private readonly sqlite: DatabaseSync,
+    private readonly db: LocalDatabase,
     private readonly sql: string,
     private readonly values: SQLInputValue[] = [],
   ) {}
   bind(...values: unknown[]) {
     if (values.some((value) => value === undefined)) throw new TypeError(`undefined bound in: ${this.sql}`);
-    return new LocalStatement(this.sqlite, this.sql, values as SQLInputValue[]);
+    return new LocalStatement(this.db, this.sql, values as SQLInputValue[]);
   }
   async first<T>() {
-    return (this.sqlite.prepare(this.sql).get(...this.values) ?? null) as T | null;
+    if (this.db.between) await this.db.between();
+    return (this.db.sqlite.prepare(this.sql).get(...this.values) ?? null) as T | null;
   }
   async all<T>() {
-    return { results: this.sqlite.prepare(this.sql).all(...this.values) as T[] };
+    if (this.db.between) await this.db.between();
+    return { results: this.db.sqlite.prepare(this.sql).all(...this.values) as T[] };
   }
   runNow() {
-    return { meta: { changes: Number(this.sqlite.prepare(this.sql).run(...this.values).changes) } };
+    return { meta: { changes: Number(this.db.sqlite.prepare(this.sql).run(...this.values).changes) } };
   }
   async run() {
+    if (this.db.between) await this.db.between();
     return this.runNow();
   }
 }
 
 /** The D1 calls the app makes, over an in-memory database. A batch is one transaction, as in D1. */
 class LocalDatabase implements Database {
+  /** Lets a test do something before each step that a request takes in the database, as somebody else could. */
+  between: (() => Promise<void>) | null = null;
   constructor(readonly sqlite: DatabaseSync) {}
   prepare(sql: string) {
-    return new LocalStatement(this.sqlite, sql);
+    return new LocalStatement(this, sql);
   }
   async batch(statements: Statement[]) {
+    if (this.between) await this.between();
     this.sqlite.exec("BEGIN IMMEDIATE");
     try {
       const results = statements.map((statement) => (statement as LocalStatement).runNow());
@@ -234,6 +240,18 @@ export const dish = (name: string) => {
   return found;
 };
 export const catalogItems = catalog.items;
+
+/**
+ * Repeats one request on a fresh installation, with something else happening just before its first database step, then
+ * just before its second, and so on. Two people who press a button in the same instant can meet at any of them.
+ */
+export async function atEveryStep(run: (meet: (event: () => Promise<unknown>) => LocalDatabase["between"], step: number) => Promise<void>) {
+  for (let step = 1; ; step++) {
+    let steps = 0;
+    await run((event) => async () => void (++steps === step && (await event())), step);
+    if (steps < step) return step - 1;
+  }
+}
 
 /** Walks one order from the guest to the table. */
 export async function serveOrder(staff: Browser, orderId: string) {

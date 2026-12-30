@@ -1,4 +1,5 @@
-// Proves two recovery steps on copies of the local database. The database itself is only read.
+// Proves two recovery steps on copies of the local database. The database itself is only copied, so a running site is
+// not disturbed.
 //   1. A backup loads into an empty database with every row, and the order and booking journey runs on it.
 //   2. A migration that stops halfway leaves nothing behind, and applies cleanly on the next try.
 import assert from "node:assert/strict";
@@ -29,9 +30,18 @@ const counts = (state) => {
   return result;
 };
 
-must(["d1", "export", "DB", "--local", "--output", `${work}/backup.sql`]);
+const settings = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
+/** Project settings of its own for a folder. Wrangler then keeps that folder's database apart from the real one. */
+const settingsIn = (folder) => {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(`${folder}/wrangler.json`, JSON.stringify({ name: settings.name, compatibility_date: settings.compatibility_date, d1_databases: [{ ...settings.d1_databases[0], migrations_dir: "migrations" }] }));
+  return `${folder}/wrangler.json`;
+};
+const source = `${work}/source/.wrangler/state`;
+cpSync(".wrangler/state/v3/d1", `${source}/v3/d1`, { recursive: true });
+must(["d1", "export", "DB", "--local", "--config", settingsIn(`${work}/source`), "--output", `${work}/backup.sql`]);
 must(["d1", "execute", "DB", "--local", "--file", `${work}/backup.sql`, "--persist-to", `${work}/restored`]);
-const [before, restored] = [counts(".wrangler/state"), counts(`${work}/restored`)];
+const [before, restored] = [counts(source), counts(`${work}/restored`)];
 assert.deepEqual(restored, before);
 console.log(`ok  backup restored: ${Object.keys(before).length} tables, ${Object.values(before).reduce((sum, count) => sum + count, 0)} rows, all equal`);
 
@@ -44,12 +54,11 @@ const journey = process.argv.includes("--quick")
 cpSync("migrations", `${work}/migrations`, { recursive: true });
 const last = readdirSync("migrations").sort().at(-1);
 const good = readFileSync(`migrations/${last}`, "utf8");
-const settings = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
-writeFileSync(`${work}/wrangler.json`, JSON.stringify({ name: settings.name, compatibility_date: settings.compatibility_date, d1_databases: [{ ...settings.d1_databases[0], migrations_dir: "migrations" }] }));
-const apply = ["d1", "migrations", "apply", "DB", "--local", "--config", `${work}/wrangler.json`, "--persist-to", `${work}/interrupted`];
+const config = settingsIn(work);
+const apply = ["d1", "migrations", "apply", "DB", "--local", "--config", config, "--persist-to", `${work}/interrupted`];
 rmSync(`${work}/migrations/${last}`);
 must(apply);
-must(["d1", "execute", "DB", "--local", "--config", `${work}/wrangler.json`, "--persist-to", `${work}/interrupted`, "--file", "seed/catalog.sql"]);
+must(["d1", "execute", "DB", "--local", "--config", config, "--persist-to", `${work}/interrupted`, "--file", "seed/catalog.sql"]);
 const untouched = counts(`${work}/interrupted`);
 writeFileSync(`${work}/migrations/${last}`, `${good}\nINSERT INTO table_that_does_not_exist VALUES (1);\n`);
 assert.notEqual(wrangler(apply).status, 0, "the broken migration was accepted");

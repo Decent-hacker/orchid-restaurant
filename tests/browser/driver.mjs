@@ -232,13 +232,13 @@ class Page {
   gone(text, inside) {
     return this.until(`!__t.text(${JSON.stringify(inside ?? "body")})?.toLowerCase().includes(${JSON.stringify(text.toLowerCase())})`, `"${text}" to go away`);
   }
-  /** Clicks with the real mouse, so a button that is covered or off screen fails. */
+  /** Clicks with the real mouse, so a button that is covered or off screen fails. One that a growing page just pushed away is looked for again. */
   async click(text, inside, times = 1) {
     await this.until(
       `(() => { const b = __t.button(${JSON.stringify(text)}, ${JSON.stringify(inside ?? null)}); return b && !b.disabled })()`,
       `button "${text}"${inside ? ` in ${inside}` : ""}`,
     );
-    const spot = await this.run(
+    const find = () => this.run(
       async (wanted, selector) => {
         const element = window.__t.button(wanted, selector);
         element.scrollIntoView({ block: "center", behavior: "instant" });
@@ -252,6 +252,8 @@ class Page {
       text,
       inside ?? null,
     );
+    let spot = await find();
+    for (const end = Date.now() + 3000; spot.covered === "nothing there" && Date.now() < end; spot = await find()) await pause(60);
     if (spot.covered) throw new Error(`${this.name}: "${text}" is covered by ${spot.covered}`);
     if (this.width < 768) {
       // Phones are tapped with a finger, not clicked.

@@ -15,6 +15,8 @@ const METHOD: Record<string, string> = {
 
 /** Plain-text bill or receipt. Prices are the ones stored with the order, not today's menu. */
 export function receiptText(input: {
+  /** What this paper is not, in one line. */
+  note: string;
   number: string | null;
   table: number;
   at: number;
@@ -31,7 +33,7 @@ export function receiptText(input: {
   return [
     "ORCHID RESTAURANT",
     "Karma Complex, Ramchandrapur, Bihar Sharif",
-    "Private evaluation installation. Not a tax invoice.",
+    input.note,
     rule,
     input.paid ? `RECEIPT ${input.number}` : "BILL (UNPAID)",
     `Table ${input.table}`,

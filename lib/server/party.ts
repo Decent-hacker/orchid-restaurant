@@ -5,8 +5,8 @@ import { newId, newToken, sha256 } from "./crypto";
 import { addMember, DAY, findInvite, type Guest, leaveEmptyVisit, requireGuest, wallet, type Who } from "./guests";
 import { type Input, text } from "./input";
 import { limit, limitReads } from "./limits";
-import { knownDiner, startPhoneCheck } from "./phone";
-import { readTable, requireTableCode } from "./tables";
+import { CODES_PER_TABLE, DAY_SECONDS, knownDiner, NO_MORE_CODES, startPhoneCheck } from "./phone";
+import { limitTable, readTable, requireTableCode } from "./tables";
 
 const MINUTE = 60_000;
 /** A table where nobody ordered is free again when no phone there has been heard from for this long. */
@@ -17,7 +17,9 @@ const ASKING = 10 * MINUTE;
 export async function sendCodeAtTable(ctx: Context, input: Input) {
   const table = readTable(input);
   if (input.inviteCode) await findInvite(ctx, table, input);
-  else await requireTableCode(ctx, table, input, "phone-codes");
+  else await requireTableCode(ctx, table, input);
+  await limitTable(ctx, table, "phone-codes", 40, 600);
+  await limitTable(ctx, table, "phone-codes-day", CODES_PER_TABLE, DAY_SECONDS, NO_MORE_CODES);
   return startPhoneCheck(ctx, input);
 }
 
@@ -103,6 +105,7 @@ export async function takeSeat(ctx: Context, input: Input, staff: string | null)
   const table = readTable(input);
   const who = await identify(ctx, input, staff);
   await requireTableCode(ctx, table, input);
+  await limitTable(ctx, table, "new-bills", 40, 600);
   const token = newToken();
   const tokenHash = await sha256(token);
   const reward = await wallet(input);

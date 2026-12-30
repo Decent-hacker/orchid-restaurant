@@ -12,6 +12,7 @@ export interface Database {
 
 export interface Settings {
   ENVIRONMENT?: string;
+  GUEST_USE_APPROVED?: string;
   STAFF_ACCESS_KEY?: string;
   STAFF_SESSION_SECRET?: string;
   RAZORPAY_KEY_ID?: string;
@@ -29,6 +30,7 @@ export interface Settings {
   WIFI_PASSWORD?: string;
   OPERATIONS_FEATURES?: string;
   NO_SHOW_GRACE_MINUTES?: string;
+  GUEST_DATA_DAYS?: string;
 }
 
 export interface Context {

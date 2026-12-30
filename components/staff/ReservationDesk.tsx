@@ -19,6 +19,7 @@ const PAGE = 50;
 export function ReservationDesk() {
   const [policy, setPolicy] = useState<BookingPolicy | null>(null);
   const [version, setVersion] = useState(0);
+  const [formsOpen, setFormsOpen] = useState(true);
   const [rows, setRows] = useState<StaffBooking[]>([]);
   const [more, setMore] = useState(false);
   const [day, setDay] = useState("");
@@ -32,11 +33,12 @@ export function ReservationDesk() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    bookingApi<{ policy: BookingPolicy; version: number }>("reservationAdminConfig")
+    bookingApi<{ policy: BookingPolicy; version: number; formsOpen: boolean }>("reservationAdminConfig")
       .then((config) => {
         if (!active) return;
         setPolicy(config.policy);
         setVersion(config.version);
+        setFormsOpen(config.formsOpen);
       })
       .catch(() => {
         if (active) setError("Could not load booking settings.");
@@ -94,6 +96,12 @@ export function ReservationDesk() {
       <h2>Table reservations</h2>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {policy?.enabled && !formsOpen && (
+        <p role="alert">
+          Guests still see online booking as closed, because the bot check (Cloudflare Turnstile) is not set up. Without
+          it a program could fill every table.
+        </p>
+      )}
       {policy && (
         <details>
           <summary>Booking settings and tables</summary>

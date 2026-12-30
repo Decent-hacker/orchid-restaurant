@@ -1,5 +1,8 @@
+import { env } from "cloudflare:workers";
 import type { Metadata } from "next";
 import { DineExperience } from "@/components/dine/DineExperience";
+import type { Settings } from "@/lib/server/context";
+import { openToGuests } from "@/lib/server/security";
 import "./dine.css";
 
 export const metadata: Metadata = {
@@ -8,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function DinePage() {
-  return <DineExperience />;
+  return <DineExperience approved={openToGuests(env as Settings)} />;
 }

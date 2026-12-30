@@ -18,14 +18,17 @@ export function OrderCard({
   now,
   busy,
   onAction,
+  kitchenOnly = false,
 }: {
   order: StaffOrder;
   now: number;
   busy: string;
   onAction: StaffAction;
+  /** Seen with a kitchen key, which gets no prices and cannot mark an order served. */
+  kitchenOnly?: boolean;
 }) {
   const [eta, setEta] = useState("");
-  const next = NEXT[order.status];
+  const next = kitchenOnly && order.status === "ready" ? undefined : NEXT[order.status];
   return (
     <article className="staff-order">
       <div className="staff-order-header">
@@ -68,14 +71,16 @@ export function OrderCard({
                 </p>
               )}
             </div>
-            <span>{formatPrice(item.total)}</span>
+            {!kitchenOnly && <span>{formatPrice(item.total)}</span>}
           </li>
         ))}
       </ul>
-      <div className="staff-order-total">
-        <span>Total</span>
-        <strong>{formatPrice(order.total)}</strong>
-      </div>
+      {!kitchenOnly && (
+        <div className="staff-order-total">
+          <span>Total</span>
+          <strong>{formatPrice(order.total)}</strong>
+        </div>
+      )}
       {order.status === "submitted" && (
         <label className="staff-eta-field">
           Estimated preparation (minutes, optional)

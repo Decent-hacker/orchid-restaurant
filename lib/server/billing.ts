@@ -1,6 +1,7 @@
 import { combineLines } from "../shared/bill";
 import { splitByWeight, splitEvenly } from "../shared/money";
 import type { BillShare, GuestState, OrderItem, ServiceRequest } from "../shared/types";
+import { wording } from "../shared/wording";
 import { record } from "./audit";
 import { AppError, type Context, isUniqueViolation, rows, type Statement } from "./context";
 import { newId, sha256 } from "./crypto";
@@ -12,6 +13,7 @@ import { limit } from "./limits";
 import { loadLines, type OrderRow, publicLine } from "./orders";
 import { partyState } from "./party";
 import { receiptText } from "./receipt";
+import { openToGuests } from "./security";
 
 export interface ShareRow {
   id: string;
@@ -292,6 +294,12 @@ export interface Payment {
   providerPaymentId?: string;
 }
 
+/** What was settled in all, for the staff desk. Only payments since the last count are added up, not all there ever were. */
+export const SETTLED = "(SELECT t.amount_paise + (SELECT COALESCE(SUM(s.amount_paise), 0) FROM settlements s WHERE s.rowid > t.through) FROM settled_total t)";
+const LAST = "(SELECT MAX(rowid) FROM settlements)";
+/** Adds up everything again, in case a row was ever changed by hand or the database was put back from a backup. */
+export const RECOUNT = `UPDATE settled_total SET amount_paise = (SELECT COALESCE(SUM(amount_paise), 0) FROM settlements), through = COALESCE(${LAST}, 0)`;
+
 /**
  * Records money once. The settlement row is unique per bill or share, so a repeated confirmation or a
  * replayed provider event writes nothing. The bill, reward and receipt follow in the same transaction. An online
@@ -346,6 +354,7 @@ export async function settle(ctx: Context, payment: Payment, extra: Statement[] 
       )
       .bind(newId(), payment.actor, payment.shareId ?? payment.visitId, `${payment.method} ${payment.amountPaise}`, ctx.now, settlementId),
     ...extra,
+    ctx.db.prepare(`UPDATE settled_total SET amount_paise = ${SETTLED}, through = ${LAST} WHERE through < ${LAST}`),
   ];
   let settled = false;
   try {
@@ -369,6 +378,7 @@ async function buildReceipt(ctx: Context, visitId: string, number: string | null
   // One table, one bill: the paper never says who ordered or who paid.
   const shared = visit.shared === 1 || isOn(ctx, "sharedtable");
   return receiptText({
+    note: wording(openToGuests(ctx.settings)).receipt,
     number,
     table: visit.table_number,
     at: visit.paid_at ?? ctx.now,

@@ -3,11 +3,12 @@
 import { Camera, Clock, Flower2, MapPin, Menu, Minus, Phone, Plus, QrCode, Utensils, X } from "lucide-react";
 import Link from "next/link";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { type Wording, wording } from "@/lib/shared/wording";
 import { BookingDialog } from "./BookingDialog";
 
 const MAPS_URL =
   "https://www.google.com/maps/search/?api=1&query=Orchid+Restaurant+Karma+Complex+Bihar+Sharif";
-const FAQS = [
+const faqs = (words: Wording) => [
   [
     "Where can I find Orchid?",
     "You'll find Orchid Restaurant at Karma Complex, Ramchandrapur, Bihar Sharif, Bihar 803101. Public dining listings place it on the third floor. Use Directions or call before your visit.",
@@ -18,11 +19,11 @@ const FAQS = [
   ],
   [
     "How does table ordering work?",
-    "Open the menu from your table's QR code, choose your dishes and send your order. Staff review it before it reaches the kitchen. Follow its status, request assistance and ask for the bill from your phone. This private installation is for evaluation and is not connected to Orchid's restaurant team.",
+    words.faqOrdering,
   ],
   [
     "What about dietary needs and opening hours?",
-    "Vegetarian and non-vegetarian dishes appear in public listings. Speak to staff about allergies, cross-contamination and current opening hours. The evaluation menu, prices and allergen labels need restaurant approval before use.",
+    words.faqDiet,
   ],
 ];
 const FEATURED = [
@@ -31,7 +32,8 @@ const FEATURED = [
   { img: "dessert", name: "A sweet little ending", text: "Because there’s always room for dessert.", cat: "Desserts" },
 ];
 
-export function Home() {
+export function Home({ approved }: { approved: boolean }) {
+  const words = wording(approved);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -227,10 +229,7 @@ export function Home() {
               </a>
             ))}
           </div>
-          <p className="home-fineprint">
-            Explore our demonstration menu. Dishes, prices and availability need restaurant confirmation. Food
-            photography is illustrative.
-          </p>
+          <p className="home-fineprint">{words.dishes}</p>
         </section>
         <section className="home-dining">
           <div className="dining-visual">
@@ -272,7 +271,7 @@ export function Home() {
               <QrCode size={18} />
               {" Explore table dining"}
             </a>
-            <small>Private evaluation experience · orders stay within this installation.</small>
+            {words.dining && <small>{words.dining}</small>}
           </div>
         </section>
         <section id="photos" className="home-real-photos home-section">
@@ -285,10 +284,7 @@ export function Home() {
                 <em>Real togetherness.</em>
               </h2>
             </div>
-            <p>
-              Interior photographs published on Orchid’s public listings. Dates and current layout are not
-              confirmed.
-            </p>
+            <p>{words.interior}</p>
           </div>
           <div className="home-photo-gallery">
             <figure>
@@ -417,7 +413,7 @@ export function Home() {
             </h2>
           </div>
           <div className="faq-list">
-            {FAQS.map(([question, answer], index) => (
+            {faqs(words).map(([question, answer], index) => (
               <div key={question} className="faq-item">
                 <h3>
                   <button
@@ -458,7 +454,7 @@ export function Home() {
           <span>
             {"© "}
             {new Date().getFullYear()}
-            {" Orchid Restaurant website concept"}
+            {` ${words.copyright}`}
           </span>
           <div>
             <a
@@ -479,11 +475,7 @@ export function Home() {
             <a href="/staff">Staff workspace</a>
           </div>
         </div>
-        <p className="evaluation-note">
-          Private evaluation website. Not connected to restaurant operations. Contact details and interior
-          photos are drawn from public listings. Food photos are illustrative real stock photography; menu
-          details need restaurant approval.
-        </p>
+        <p className="evaluation-note">{words.footer}</p>
       </footer>
       <dialog
         aria-labelledby="booking-title"

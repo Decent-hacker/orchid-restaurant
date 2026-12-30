@@ -495,6 +495,34 @@ describe("proving a mobile number", () => {
     expect((await ask(site.browser())).status).toBe(200); // the next guest on the same Wi-Fi is not affected
   });
 
+  it("lets no single table use up the codes of the others, with its card or with an invite", async () => {
+    const [host] = await party(5, ["Rahul"]);
+    const { code: inviteCode } = await host.ok("invite");
+    const askWith = (proof: Record<string, unknown>) => site.browser("198.51.100.20").post("phoneCode", { table: 5, phone: site.browser().phone, ...proof });
+    const flood = async (proof: () => Record<string, unknown>) => {
+      let sent = 0;
+      // Eight hours of trying as fast as the shorter limit allows.
+      for (let round = 0; round < 48; round++, site.minutes(10)) {
+        let reply = await askWith(proof());
+        for (; reply.status === 200; reply = await askWith(proof())) sent++;
+        expect(reply.status).toBe(429);
+        if (/ask the team to seat you/.test(reply.body.error)) return sent;
+      }
+      return sent;
+    };
+    const { code: other } = await host.ok("invite"); // the newest one counts
+    expect(other).not.toBe(inviteCode);
+    const byInvite = await askWith({ inviteCode: other });
+    expect(byInvite.status).toBe(200);
+    expect(await flood(() => ({ tableCode: site.tableCode(5) }))).toBe(82 - 1); // Rahul's own code and the invite's count too
+    expect((await askWith({ inviteCode: (await host.ok("invite")).code })).body.error).toMatch(/ask the team/);
+    // Every other table still gets all of its own.
+    for (const table of [1, 6, 12]) expect((await site.browser().post("phoneCode", { table, tableCode: site.tableCode(table), phone: site.browser().phone })).status, `table ${table}`).toBe(200);
+    // A new card on the table starts afresh.
+    await (await site.staff()).ok("tableCodeChange", { table: 5 });
+    expect((await askWith({ tableCode: site.tableCode(5) })).status).toBe(200);
+  }, 30_000);
+
   it("sends a code only to somebody at the table, and only to Indian mobiles", async () => {
     const guest = site.browser();
     expect((await ask(guest, guest.phone, { tableCode: "" })).body.code).toBe("table_code_needed");

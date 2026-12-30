@@ -16,11 +16,12 @@ import { finishPhoneCheck } from "./phone";
 import { guestPreorder, reviewPreorder, savePreorder } from "./preorders";
 import { adminConfig, adminList, adminSave, adminStatus, cancelReservation, createReservation, getReservation, moveReservation, reservationSlots } from "./reservations";
 import { acknowledgeRequest, memberIssues, reportIssue, updateIssue } from "./service";
-import { requireOwner, requireStaff, resolveRequest, signedInStaff, signIn, signOut, type StaffMember, staffState } from "./staff";
+import { kitchenState, requireAccess, requireOwner, requireStaff, resolveRequest, signedInStaff, signIn, signOut, type StaffMember, staffState } from "./staff";
 import { changeTableCode, tableCodes } from "./tables";
 import { addMember, removeMember, replaceMemberKey, teamState } from "./team";
 import { joinWaitlist, leaveWaitlist, offerTable, rejoinWaitlist, updateParty, waitlistStatus } from "./waitlist";
 import { EXTRA_REQUESTS, type Feature } from "../shared/operations";
+import type { StaffState } from "../shared/types";
 
 type Read = (ctx: Context) => Promise<unknown>;
 type Change = (ctx: Context, input: Input) => Promise<unknown>;
@@ -44,12 +45,15 @@ const reads: Record<string, Read> = {
   game: currentGame,
   quiz: currentQuiz,
 };
+const wholeDesk = async (ctx: Context) => ({
+  ...(await staffState(ctx)),
+  tableCodes: await tableCodes(ctx),
+  operations: await operationsState(ctx),
+});
 const staffReads: Record<string, StaffRead> = {
-  staff: async (ctx, { name, owner }) => ({
-    ...(await staffState(ctx)),
-    me: { name, owner },
-    tableCodes: await tableCodes(ctx),
-    operations: await operationsState(ctx),
+  staff: async (ctx, { name, role }): Promise<StaffState> => ({
+    me: { name, role },
+    ...(await (role === "kitchen" ? kitchenState(ctx) : wholeDesk(ctx))),
   }),
   menuSettings: menuResponse,
   team: async (ctx, staff) => {
@@ -131,6 +135,8 @@ const ownerChanges: Record<string, StaffChange> = {
   teamRemove: removeMember,
 };
 
+export const staffActions = { reads: Object.keys(staffReads), changes: Object.keys({ ...staffChanges, ...ownerChanges }) };
+
 const unknown = () => new AppError(404, "unknown_action", "That action is not available.");
 const has = <T>(table: Record<string, T>, key: string) => (Object.hasOwn(table, key) ? table[key] : undefined);
 
@@ -151,7 +157,9 @@ export async function handleRead(request: Request, ctx: Context) {
     }
     const staffRead = has(staffReads, action);
     if (staffRead) {
-      return json(ctx, await staffRead(ctx, await requireStaff(ctx)));
+      const staff = await requireStaff(ctx);
+      requireAccess(staff, action);
+      return json(ctx, await staffRead(ctx, staff));
     }
     const read = has(reads, action);
     if (!read) throw unknown();
@@ -182,6 +190,7 @@ export async function handleChange(request: Request, ctx: Context) {
     const staffChange = ownerChange ?? has(staffChanges, action);
     if (staffChange) {
       const staff = await requireStaff(ctx);
+      requireAccess(staff, action, input);
       if (ownerChange) requireOwner(staff);
       return json(ctx, await staffChange(ctx, staff.actor, input));
     }

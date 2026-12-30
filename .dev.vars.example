@@ -3,6 +3,8 @@
 
 # development, staging or production. Anything else, or nothing, is treated as production.
 ENVIRONMENT=development
+# Every page says it is a private test until this is "yes" and ENVIRONMENT is production. Only after the restaurant's written approval.
+GUEST_USE_APPROVED=
 
 # At least 16 characters, 24 in production, and not a repeated pattern. Changing it signs every staff browser out.
 STAFF_ACCESS_KEY=
@@ -30,6 +32,9 @@ WIFI_PASSWORD=
 # Text messages with codes for shared tables (MSG91 SendOTP). Without both, a test copy shows the code on the page and production refuses guests.
 MSG91_AUTH_KEY=
 MSG91_TEMPLATE_ID=
+
+# Days after which guests' names, numbers and notes are removed, 30 to 3650. Bills and payments stay. Empty keeps them until deleted by hand.
+GUEST_DATA_DAYS=
 
 # Later features, off by default. Comma separated: arrival,waitlist,preorders,service,sharedtable
 OPERATIONS_FEATURES=

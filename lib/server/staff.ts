@@ -1,7 +1,7 @@
-import type { StaffRequest, StaffState } from "../shared/types";
+import type { MemberRole, OrderStatus, StaffRequest, StaffRole, StaffState } from "../shared/types";
 import { AppError, type Context, rows } from "./context";
 import { hmac, newToken, sameSecret } from "./crypto";
-import { publicShare, reusedReferences, type ShareRow } from "./billing";
+import { publicShare, reusedReferences, SETTLED, type ShareRow } from "./billing";
 import type { Visit } from "./guests";
 import { isOn } from "./features";
 import { type Input, text } from "./input";
@@ -11,7 +11,8 @@ import { loadLines, type OrderRow, publicLine } from "./orders";
 import { displayNames, loadMembers, publicMembers } from "./party";
 import { paymentReviews } from "./payments";
 import { isProduction } from "./security";
-import { memberByKey } from "./team";
+import { openMemberSession } from "./team";
+import { dailyUpkeep } from "./upkeep";
 
 const SESSION = 8 * 60 * 60 * 1000;
 const DEVICE = 180 * 24 * 60 * 60;
@@ -45,18 +46,16 @@ export async function signIn(ctx: Context, input: Input) {
   const bucket = known ? `staff-device:${known}` : `staff-login:${ctx.network}`;
   await limit(ctx, bucket, 8, 900);
   const attempt = text(input, "key", { max: 200, min: 1, label: "Staff access key" });
-  // The main key belongs to the owner. Everybody else signs in with their own, so the history can name them.
-  const owner = await sameSecret(attempt, key);
-  const member = owner ? null : await memberByKey(ctx, attempt);
-  if (!owner && !member) throw new AppError(401, "staff_key_refused", "That staff access key is not correct.");
-  await forgive(ctx, bucket, 900);
   const id = newToken();
   const device = known ?? newToken();
   const expires = ctx.now + SESSION;
-  await ctx.db
-    .prepare("INSERT INTO staff_sessions (id, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(id, member?.id ?? null, ctx.now, expires)
-    .run();
+  // The main key belongs to the owner. Everybody else signs in with their own, so the history can name them.
+  const opened = (await sameSecret(attempt, key))
+    ? ctx.db.prepare("INSERT INTO staff_sessions (id, created_at, expires_at) VALUES (?, ?, ?)").bind(id, ctx.now, expires)
+    : await openMemberSession(ctx, attempt, id, expires);
+  if ((await opened?.run())?.meta.changes !== 1) throw new AppError(401, "staff_key_refused", "That staff access key is not correct.");
+  await forgive(ctx, bucket, 900);
+  await dailyUpkeep(ctx);
   const value = `${id}.${expires}.${await hmac(signing, `${id}.${expires}`)}`;
   return {
     body: { signedIn: true },
@@ -73,8 +72,7 @@ export interface StaffMember {
   sessionId: string;
   /** Null for the main key. */
   name: string | null;
-  /** Signed in with the main key, which also manages the team. */
-  owner: boolean;
+  role: StaffRole;
 }
 
 /** Every staff read and change calls this. */
@@ -86,24 +84,35 @@ export async function requireStaff(ctx: Context): Promise<StaffMember> {
   if (!(Number(expires) > ctx.now)) throw refused;
   const session = await ctx.db
     .prepare(
-      `SELECT s.member_id, m.name FROM staff_sessions s LEFT JOIN staff_members m ON m.id = s.member_id
+      `SELECT s.member_id, m.name, m.role FROM staff_sessions s LEFT JOIN staff_members m ON m.id = s.member_id
        WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND m.removed_at IS NULL`,
     )
     .bind(id, ctx.now)
-    .first<{ member_id: string | null; name: string | null }>();
-  if (!session) throw refused;
+    .first<{ member_id: string | null; name: string | null; role: MemberRole | null }>();
+  const role = session?.member_id ? session.role : "owner";
+  if (!session || !role) throw refused;
   return {
     actor: `staff:${session.member_id ?? id.slice(0, 8)}`,
     sessionId: id,
     name: session.name,
-    owner: session.member_id === null,
+    role,
   };
+}
+
+/** All that a kitchen key opens. Whatever is added later stays closed to it until it is named here. */
+const FOR_THE_KITCHEN = ["staff", "stationReady", "orderStatus"];
+
+export function requireAccess(staff: StaffMember, action: string, input: Input = {}) {
+  if (staff.role !== "kitchen") return;
+  // Accepting, serving and cancelling change what a guest pays, or when, so those steps stay with the service desk.
+  if (!FOR_THE_KITCHEN.includes(action) || (action === "orderStatus" && input.status !== "ready"))
+    throw new AppError(403, "kitchen_only", "This key opens only the kitchen screen.");
 }
 
 /** The team member using this browser, or null. For pages that guests and staff both open. */
 export const signedInStaff = (ctx: Context) =>
   requireStaff(ctx).then(
-    (staff) => staff.actor,
+    (staff) => (staff.role === "kitchen" ? null : staff.actor),
     (error) => {
       if (error instanceof AppError) return null;
       throw error;
@@ -111,7 +120,7 @@ export const signedInStaff = (ctx: Context) =>
   );
 
 export function requireOwner(staff: StaffMember) {
-  if (!staff.owner) throw new AppError(403, "owner_only", "Only the main staff key can manage the team.");
+  if (staff.role !== "owner") throw new AppError(403, "owner_only", "Only the main staff key can manage the team.");
 }
 
 export async function signOut(ctx: Context) {
@@ -120,7 +129,50 @@ export async function signOut(ctx: Context) {
   return { body: { signedOut: true }, cookies: [cookie(ctx, cookieName(ctx), "", 0)] };
 }
 
-/** The whole service desk in one read: every open bill and the 50 most recent settled ones. */
+type Ticket = { order_id: string; station: string; state: "cooking" | "ready" };
+const stationsOf = (tickets: Ticket[], orderId: string) =>
+  Object.fromEntries(tickets.filter((ticket) => ticket.order_id === orderId).map((ticket) => [ticket.station, ticket.state]));
+
+/** What a kitchen key sees: the dishes to cook and their tables. Guests, bills and codes are not even read, and prices stay here. */
+export async function kitchenState(ctx: Context): Promise<Omit<StaffState, "me">> {
+  const [orders, tickets] = await Promise.all([
+    rows<{ id: string; table_number: number; status: OrderStatus; created_at: number; updated_at: number; estimated_ready_at: number | null }>(
+      ctx.db.prepare(
+        `SELECT o.id, v.table_number, o.status, o.created_at, o.updated_at, o.estimated_ready_at FROM orders o JOIN visits v ON v.id = o.visit_id
+         WHERE o.status IN ('cooking', 'ready') ORDER BY o.created_at, o.id`,
+      ),
+    ),
+    rows<Ticket>(ctx.db.prepare("SELECT t.* FROM orders o JOIN station_tickets t ON t.order_id = o.id WHERE o.status = 'cooking'")),
+  ]);
+  const lines = await loadLines(ctx, orders.map((order) => order.id));
+  return {
+    orders: orders.map((order) => ({
+      id: order.id,
+      sessionId: "",
+      tableNumber: order.table_number,
+      guestName: "",
+      status: order.status,
+      total: 0,
+      createdAt: order.created_at,
+      updatedAt: order.updated_at,
+      estimatedReadyAt: order.estimated_ready_at,
+      items: (lines.get(order.id) ?? []).map((line) => ({ ...publicLine(line), unitPrice: 0, total: 0 })),
+      stationStates: stationsOf(tickets, order.id),
+    })),
+    requests: [],
+    sessions: [],
+    shares: [],
+    stats: { activeTables: 0, pendingOrders: 0, openRequests: 0, revenue: 0 },
+    paymentReviews: [],
+    tableCodes: {},
+    operations: null,
+  };
+}
+
+/**
+ * The whole service desk in one read: every open bill and the 50 most recent settled ones. It runs every five seconds
+ * on every staff screen, so nothing here may read a table that grows with each bill from end to end.
+ */
 export async function staffState(ctx: Context): Promise<Omit<StaffState, "operations" | "tableCodes" | "me">> {
   const visits = await rows<Visit>(
     ctx.db.prepare(
@@ -128,16 +180,14 @@ export async function staffState(ctx: Context): Promise<Omit<StaffState, "operat
        UNION ALL SELECT * FROM (SELECT * FROM visits WHERE status = 'paid' ORDER BY paid_at DESC LIMIT 50)`,
     ),
   );
-  const ids = JSON.stringify(visits.map((visit) => visit.id));
+  const tableOf = new Map(visits.map((visit) => [visit.id, visit.table_number]));
+  const settled = new Set(visits.filter((visit) => visit.status === "paid").map((visit) => visit.id));
+  const ids = JSON.stringify([...tableOf.keys()]);
   const inVisits = "visit_id IN (SELECT value FROM json_each(?))";
-  const [members, orders, tickets, shares, requests, stats, reviews] = await Promise.all([
-    isOn(ctx, "sharedtable") ? loadMembers(ctx, visits.map((visit) => visit.id)) : [],
-    rows<OrderRow>(
-      ctx.db
-        .prepare(`SELECT o.*, v.table_number FROM orders o JOIN visits v ON v.id = o.visit_id WHERE o.${inVisits} ORDER BY o.created_at, o.id`)
-        .bind(ids),
-    ),
-    rows<{ order_id: string; station: string; state: "cooking" | "ready" }>(
+  const [members, orders, tickets, shares, requests, total, reviews] = await Promise.all([
+    isOn(ctx, "sharedtable") ? loadMembers(ctx, [...tableOf.keys()]) : [],
+    rows<OrderRow>(ctx.db.prepare(`SELECT * FROM orders WHERE ${inVisits} ORDER BY created_at, id`).bind(ids)),
+    rows<Ticket>(
       ctx.db
         .prepare(`SELECT t.* FROM station_tickets t JOIN orders o ON o.id = t.order_id WHERE o.status = 'cooking' AND o.${inVisits}`)
         .bind(ids),
@@ -149,24 +199,18 @@ export async function staffState(ctx: Context): Promise<Omit<StaffState, "operat
          FROM service_requests r JOIN visits v ON v.id = r.visit_id WHERE r.status = 'open' ORDER BY r.created_at`,
       ),
     ),
-    ctx.db
-      .prepare(
-        `SELECT (SELECT COUNT(DISTINCT table_number) FROM visits WHERE status = 'open' AND left_at IS NULL) AS activeTables,
-                (SELECT COUNT(*) FROM orders o JOIN visits v ON v.id = o.visit_id WHERE o.status = 'submitted' AND v.status = 'open') AS pendingOrders,
-                (SELECT COUNT(*) FROM service_requests WHERE status = 'open') AS openRequests,
-                (SELECT COALESCE(SUM(amount_paise), 0) FROM settlements) AS revenue`,
-      )
-      .first<{ activeTables: number; pendingOrders: number; openRequests: number; revenue: number }>(),
+    ctx.db.prepare(`SELECT ${SETTLED} AS paise`).first<{ paise: number }>(),
     paymentReviews(ctx),
   ]);
-  const lines = await loadLines(ctx, orders.map((order) => order.id));
+  // A settled bill shows its total only, so its dishes stay in the database.
+  const lines = await loadLines(ctx, orders.filter((order) => !settled.has(order.visit_id)).map((order) => order.id));
   const reused = await reusedReferences(ctx, shares);
   const names = displayNames(members);
   return {
     orders: orders.map((order) => ({
       id: order.id,
       sessionId: order.visit_id,
-      tableNumber: order.table_number,
+      tableNumber: tableOf.get(order.visit_id)!,
       guestName: names.get(order.member_id) ?? "",
       status: order.status,
       total: order.total_paise / 100,
@@ -174,9 +218,7 @@ export async function staffState(ctx: Context): Promise<Omit<StaffState, "operat
       updatedAt: order.updated_at,
       estimatedReadyAt: order.estimated_ready_at,
       items: (lines.get(order.id) ?? []).map(publicLine),
-      stationStates: Object.fromEntries(
-        tickets.filter((ticket) => ticket.order_id === order.id).map((ticket) => [ticket.station, ticket.state]),
-      ),
+      stationStates: stationsOf(tickets, order.id),
     })),
     requests,
     sessions: visits.map((visit) => ({
@@ -194,7 +236,12 @@ export async function staffState(ctx: Context): Promise<Omit<StaffState, "operat
       party: publicMembers(members.filter((member) => member.visit_id === visit.id), names).sort((a, b) => Number(b.role === "host") - Number(a.role === "host")),
     })),
     shares: shares.map((share) => ({ ...publicShare(share), sessionId: share.visit_id, referenceUsed: reused.has(share.id) })),
-    stats: { ...stats!, revenue: stats!.revenue / 100 },
+    stats: {
+      activeTables: new Set(visits.filter((visit) => visit.status === "open" && visit.left_at === null).map((visit) => visit.table_number)).size,
+      pendingOrders: orders.filter((order) => order.status === "submitted" && !settled.has(order.visit_id)).length,
+      openRequests: requests.length,
+      revenue: total!.paise / 100,
+    },
     paymentReviews: reviews,
   };
 }

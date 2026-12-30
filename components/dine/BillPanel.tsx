@@ -50,6 +50,7 @@ export function BillPanel({ dining }: { dining: Dining }) {
     tax,
     tip,
     token,
+    words,
   } = dining;
   // One table, one bill: the same dish from two guests is one row, and no row says who ordered it.
   const paise = (amount: number) => Math.round(amount * 100);
@@ -367,7 +368,7 @@ export function BillPanel({ dining }: { dining: Dining }) {
               <h3>How was your time with us?</h3>
               <p>
                 {paid
-                  ? "Your feedback stays with this private installation."
+                  ? words.feedback
                   : "After payment is confirmed, share a little feedback about your visit."}
               </p>
               {reviewed ? (

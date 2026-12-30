@@ -3,7 +3,7 @@ import { newCode, newId, newToken, sha256 } from "./crypto";
 import { isOn } from "./features";
 import { type Input, integer, text } from "./input";
 import { limit, limitReads } from "./limits";
-import { readTable, requireTableCode } from "./tables";
+import { limitTable, readTable, requireTableCode } from "./tables";
 
 export const DAY = 24 * 60 * 60 * 1000;
 
@@ -113,6 +113,7 @@ export async function leaveEmptyVisit(ctx: Context) {
 export async function startVisit(ctx: Context, input: Input) {
   const table = readTable(input);
   await requireTableCode(ctx, table, input);
+  await limitTable(ctx, table, "new-bills", 40, 600);
   const visitId = newId();
   const token = newToken();
   const reward = await wallet(input);

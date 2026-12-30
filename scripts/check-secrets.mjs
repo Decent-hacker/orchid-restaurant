@@ -6,7 +6,7 @@ import { extname, join } from "node:path";
 const SKIP = new Set(["node_modules", ".git", ".wrangler", ".vinext", ".next", "test-results", "coverage"]);
 const BINARY = new Set([".jpg", ".jpeg", ".png", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".tar", ".zip"]);
 /** Settings a visitor may see. Everything else in .dev.vars is treated as private. */
-const PUBLIC = new Set(["ENVIRONMENT", "RAZORPAY_KEY_ID", "LIVE_PAYMENTS_APPROVED", "TURNSTILE_SITE_KEY", "RECEIPT_FROM", "WIFI_NETWORK", "OPERATIONS_FEATURES", "NO_SHOW_GRACE_MINUTES"]);
+const PUBLIC = new Set(["ENVIRONMENT", "GUEST_USE_APPROVED", "RAZORPAY_KEY_ID", "LIVE_PAYMENTS_APPROVED", "TURNSTILE_SITE_KEY", "RECEIPT_FROM", "WIFI_NETWORK", "OPERATIONS_FEATURES", "NO_SHOW_GRACE_MINUTES", "GUEST_DATA_DAYS"]);
 const SHAPES = [
   ["a live Razorpay key", /\brzp_live_[A-Za-z0-9]{12,}/],
   ["a Razorpay test key", /\brzp_test_[A-Za-z0-9]{14}\b/],

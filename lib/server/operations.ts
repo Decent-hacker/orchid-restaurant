@@ -2,7 +2,7 @@ import type { Operations } from "../shared/operations";
 import { currentClosures, todaysArrivals } from "./arrivals";
 import type { Context } from "./context";
 import { enabledFeatures, graceMinutes } from "./features";
-import { phoneCheck } from "./integrations";
+import { formsOpen, phoneCheck } from "./integrations";
 import { waitingToJoin } from "./party";
 import { staffPreorders } from "./preorders";
 import { loadPolicy } from "./reservations";
@@ -35,5 +35,6 @@ export async function operationsState(ctx: Context): Promise<Operations | null> 
     issues,
     joins,
     phoneCheck: features.includes("sharedtable") ? phoneCheck(ctx.settings) : null,
+    formsOpen: formsOpen(ctx.settings),
   };
 }

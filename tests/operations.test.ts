@@ -63,6 +63,22 @@ describe("arrival and reassignment (11.1)", () => {
     expect((await today.read("staff")).operations.arrivals).toMatchObject([{ id: booking.id, occasion: "Birthday", seating: "Quiet corner", arrivedAt: site.now }]);
   });
 
+  it("lets guests with the right link in while somebody on the same Wi-Fi tries wrong ones", async () => {
+    const { site, guest } = await open();
+    const code = key();
+    const { booking } = await guest.ok("reservationCreate", form({ key: code }));
+    const { token } = await guest.ok("arrivalLink", { id: booking.id, key: code });
+    at(site, DAY, "10:30");
+    const replies = [];
+    for (let attempt = 0; attempt < 31; attempt++) replies.push((await site.browser().post("checkIn", { token: `wrong-${attempt}` })).status);
+    expect([replies[0], replies[29], replies[30]]).toEqual([404, 404, 429]);
+    expect((await site.browser().ok("checkIn", { token, confirm: true })).arrived).toBe(true);
+    // The booking itself, with its reference and private code, the same way.
+    for (let attempt = 0; attempt < 61; attempt++) replies.push((await site.browser().post("reservationGet", { id: booking.id, key: key() })).status);
+    expect(replies.at(-1)).toBe(429);
+    expect((await site.browser().ok("reservationGet", { id: booking.id, key: code })).booking.id).toBe(booking.id);
+  });
+
   it("records a no-show only after the grace period and never for a party that checked in", async () => {
     const { site, staff, guest } = await open();
     const code = key();
@@ -184,6 +200,81 @@ describe("walk-in waitlist (11.2)", () => {
     expect(JSON.stringify(await guest.ok("waitlistStatus", mine))).not.toContain(mine.phone);
     expect(site.value<string>("SELECT key_hash FROM waitlist")).not.toBe(mine.key);
     expect((await guest.post("waitlistJoin", party({ guests: 9 }))).body.code).toBe("party_too_large");
+  });
+
+  it("keeps every waiting phone on one Wi-Fi up to date, also while somebody there tries wrong links", async () => {
+    const { site } = await open();
+    const waiting = Array.from({ length: 11 }, () => party());
+    for (const mine of waiting) await site.browser().ok("waitlistJoin", mine);
+    const wrong = [];
+    // Ten minutes. Each page asks every ten seconds.
+    for (let round = 0; round < 60; round++) {
+      site.now += 10_000;
+      for (const mine of waiting) expect((await site.browser().post("waitlistStatus", mine)).status, `round ${round}`).toBe(200);
+      for (let guess = 0; guess < 2; guess++) wrong.push((await site.browser().post("waitlistStatus", { key: key() })).status);
+    }
+    expect(new Set(wrong)).toEqual(new Set([404, 429]));
+  }, 30_000);
+
+  it("stays closed on the live site until the bot check is set up, without losing those who already wait", async () => {
+    const { site, guest } = await open();
+    const early = party();
+    await guest.ok("waitlistJoin", early);
+    Object.assign(site.settings, { ENVIRONMENT: "production", STAFF_ACCESS_KEY: "a-production-key-of-24-letters" });
+    expect((await guest.post("waitlistJoin", party({ challengeToken: "made-up" }))).body.code).toBe("waitlist_closed");
+    expect((await guest.ok("waitlistJoin", early)).entry.status).toBe("waiting");
+    expect((await guest.ok("waitlistStatus", early)).entry.status).toBe("waiting");
+    const tablet = site.browser();
+    await tablet.ok("staffLogin", { key: "a-production-key-of-24-letters" });
+    expect((await tablet.read("staff")).operations).toMatchObject({ formsOpen: false, waitlist: [{ name: "Ravi Test" }] });
+    site.minutes(1);
+    Object.assign(site.settings, { TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "secret" });
+    site.outside = async () => Response.json({ success: true, hostname: "orchid.test", action: "waitlist" });
+    expect((await guest.post("waitlistJoin", party())).body.code).toBe("challenge_failed");
+    expect((await guest.ok("waitlistJoin", party({ challengeToken: "t" }))).entry.ahead).toBe(1);
+    expect((await tablet.read("staff")).operations.formsOpen).toBe(true);
+  });
+
+  it("starts every day with an empty list, also when nobody marked yesterday's parties", async () => {
+    const { site } = await open();
+    const first = party();
+    await site.browser().ok("waitlistJoin", first);
+    for (let more = 1; more < 60; more++) await site.browser(`198.51.100.${more}`).ok("waitlistJoin", party());
+    expect((await site.browser().post("waitlistJoin", party())).body.code).toBe("waitlist_full");
+    site.minutes(11 * 60);
+    expect((await site.browser().ok("waitlistStatus", first)).entry.status).toBe("waiting"); // a long evening
+    site.minutes(60);
+    const today = party({ name: "Today" });
+    expect((await site.browser().ok("waitlistJoin", today)).entry).toMatchObject({ status: "waiting", ahead: 0 });
+    expect((await site.browser().ok("waitlistStatus", first)).entry.status).toBe("left");
+    expect((await (await site.staff()).read("staff")).operations.waitlist).toMatchObject([{ name: "Today" }]);
+  });
+
+  it("never hides a real party behind made-up ones", async () => {
+    const { site, desk, staff } = await open();
+    await site.browser().ok("waitlistJoin", party({ name: "First" }));
+    const replies = [];
+    const mine = [];
+    // A program with many addresses, sending all it can.
+    for (let from = 0; from < 4; from++)
+      for (const made of Array.from({ length: 30 }, () => party({ name: "Bot" }))) {
+        const reply = await site.browser(`198.51.100.${from}`).post("waitlistJoin", made);
+        replies.push(reply.body.code ?? "joined");
+        if (reply.status === 200) mine.push(made);
+      }
+    expect(replies.filter((reply) => reply === "joined")).toHaveLength(59);
+    expect(replies.at(-1)).toBe("waitlist_full");
+    const seen = (await desk()).waitlist;
+    expect(seen).toHaveLength(60); // every one of them is on the staff screen
+    expect(seen[0].name).toBe("First");
+    // Leaving and coming back is no way around it.
+    for (const made of mine.slice(0, 20)) await site.browser().ok("waitlistLeave", made);
+    for (let more = 0; more < 20; more++) await site.browser("198.51.100.9").ok("waitlistJoin", party());
+    expect((await site.browser().post("waitlistRejoin", mine[0])).body.code).toBe("waitlist_full");
+    const [, bot] = (await desk()).waitlist;
+    await staff.ok("waitlistUpdate", { id: bot.id, revision: bot.revision, status: "left" });
+    await site.browser().ok("waitlistJoin", party({ name: "Last" }));
+    expect((await desk()).waitlist.at(-1).name).toBe("Last");
   });
 });
 

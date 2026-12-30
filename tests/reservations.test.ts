@@ -47,6 +47,43 @@ describe("booking settings (10.2)", () => {
     expect(asked).toBe(2);
   });
 
+  it("stays closed on the live site until the bot check is set up, and tells the team why", async () => {
+    const { site, staff, guest } = await open();
+    const { booking } = await guest.ok("reservationCreate", form());
+    expect((await staff.ok("reservationAdminConfig")).formsOpen).toBe(true);
+    for (const ENVIRONMENT of ["production", undefined, "live"]) {
+      Object.assign(site.settings, { ENVIRONMENT, STAFF_ACCESS_KEY: "a-production-key-of-24-letters" });
+      expect(await guest.ok("reservationSlots", { day: DAY, guests: 4 })).toMatchObject({ slots: [], enabled: false });
+      expect((await guest.post("reservationCreate", form({ start: 840, challengeToken: "made-up" }))).body.code).toBe("bookings_closed");
+      const tablet = site.browser();
+      await tablet.ok("staffLogin", { key: "a-production-key-of-24-letters" });
+      expect(await tablet.ok("reservationAdminConfig")).toMatchObject({ policy: { enabled: true }, formsOpen: false });
+      expect((await tablet.ok("reservationAdminList", { day: DAY })).rows).toMatchObject([{ id: booking.id }]); // the desk itself works
+    }
+    Object.assign(site.settings, { TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "secret" });
+    site.outside = async () => Response.json({ success: true, hostname: "orchid.test", action: "booking" });
+    expect((await guest.post("reservationCreate", form({ start: 840 }))).body.code).toBe("challenge_failed");
+    expect((await guest.ok("reservationCreate", form({ start: 840, challengeToken: "t" }))).booking.status).toBe("pending");
+  });
+
+  it("does not let a program use up what real guests on the same connection may do", async () => {
+    const { site, guest } = await open();
+    Object.assign(site.settings, { TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "secret" });
+    site.outside = async (_url, init) => Response.json({ success: String(init?.body).includes("real"), hostname: "orchid.test", action: "booking" });
+    for (let attempt = 0; attempt < 30; attempt++) expect((await guest.post("reservationCreate", form({ challengeToken: "bot" }))).status).toBe(403);
+    expect((await guest.ok("reservationCreate", form({ challengeToken: "real" }))).booking.status).toBe("pending");
+  });
+
+  it("answers settings with empty rows like any other mistake in the form", async () => {
+    const { staff } = await open();
+    const { policy, version } = await staff.ok("reservationAdminConfig");
+    for (const change of [{ tables: [null] }, { tables: [...policy.tables, null] }, { blocks: [null] }, { blocks: ["x"] }, { tables: [5] }, { tables: null }, { blocks: null }]) {
+      const reply = await staff.post("reservationAdminSave", { policy: { ...policy, ...change }, version });
+      expect([reply.status, reply.body.code], JSON.stringify(change)).toEqual([400, "invalid_input"]);
+    }
+    expect(await staff.ok("reservationAdminConfig")).toMatchObject({ policy, version });
+  });
+
   it("removes times for closures, inactive tables, notice and the horizon", async () => {
     const { site, staff, guest } = await open();
     const all = await slots(guest);

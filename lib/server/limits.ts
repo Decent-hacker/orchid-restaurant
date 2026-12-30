@@ -1,7 +1,7 @@
 import { AppError, type Context } from "./context";
 
-/** Counts attempts in a fixed window and refuses once the limit is passed. */
-export async function limit(ctx: Context, bucket: string, max: number, seconds: number) {
+/** Counts one more in a fixed window and tells how many there are now. */
+export async function count(ctx: Context, bucket: string, seconds: number) {
   const span = seconds * 1000;
   const window = Math.floor(ctx.now / span);
   const row = await ctx.db
@@ -11,10 +11,13 @@ export async function limit(ctx: Context, bucket: string, max: number, seconds: 
     )
     .bind(bucket, window, (window + 2) * span)
     .first<{ hits: number }>();
-  if (row && row.hits === 1)
-    await ctx.db.prepare("DELETE FROM rate_limits WHERE expires_at < ?").bind(ctx.now).run();
-  if (row && row.hits > max)
-    throw new AppError(429, "too_many_requests", "Too many attempts. Please wait a few minutes and try again.");
+  if (row?.hits === 1) await ctx.db.prepare("DELETE FROM rate_limits WHERE expires_at < ?").bind(ctx.now).run();
+  return row?.hits ?? 0;
+}
+
+/** Counts attempts and refuses once the limit is passed. */
+export async function limit(ctx: Context, bucket: string, max: number, seconds: number, message = "Too many attempts. Please wait a few minutes and try again.") {
+  if ((await count(ctx, bucket, seconds)) > max) throw new AppError(429, "too_many_requests", message);
 }
 
 /** Gives an attempt back once it proved genuine, so real guests on one Wi-Fi never use up each other's tries. */

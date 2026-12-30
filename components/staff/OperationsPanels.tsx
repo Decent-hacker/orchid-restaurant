@@ -187,11 +187,16 @@ export function ArrivalsPanel({ operations, now, busy, onAction }: PanelProps) {
 const WAIT_LABELS = { waiting: "Waiting", offered: "Table held", seated: "Seated", expired: "Offer expired", completed: "Completed", left: "Left" };
 
 export function WaitlistPanel({ operations, now, busy, onAction }: PanelProps) {
-  const { waitlist, tables } = operations;
+  const { waitlist, tables, formsOpen } = operations;
   const [choices, setChoices] = useState<Record<string, string>>({});
   return (
     <>
       <Heading title="Waiting for a table">An offer holds the table for 15 minutes, then releases it. Messages are not sent automatically.</Heading>
+      {!formsOpen && (
+        <div className="staff-alert" role="alert">
+          Guests cannot join from the website, because the bot check (Cloudflare Turnstile) is not set up.
+        </div>
+      )}
       {waitlist.length ? (
         <div className="staff-request-grid">
           {waitlist.map((party) => {

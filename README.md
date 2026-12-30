@@ -12,7 +12,7 @@ npm run setup
 npm run dev
 ```
 
-`npm run setup` creates `.dev.vars` with a new staff key, builds the local database and imports the 265 dishes. It is safe to run again. Then open:
+`npm run setup` creates `.dev.vars` with a new staff key, builds the local database and imports the 265 dishes. It is safe to run again. After fetching a newer version, run `npm run db:migrate` before `npm run dev`. Then open:
 
 | Page | Address |
 | --- | --- |
@@ -28,13 +28,13 @@ Online booking starts closed. Open it under Staff, Reservations, Booking setting
 
 | Command | What it does |
 | --- | --- |
-| `npm run check` | Lint, types, 158 tests, the production build, and a search for keys in the source and in the files browsers receive |
+| `npm run check` | Lint, types, 192 tests, the production build, and a search for keys in the source and in the files browsers receive |
 | `npm run test:browser` | The whole evening in Edge or Chrome with two guest phones and the staff desk, and four phones sharing one table. Uses its own throwaway database. Needs `npm run build` first |
 | `npm run test:browser -- --features` | The same with the later features on |
 | `npm run test:security` | Attacks the built site in 14 usual ways, tries to order without a table card, guesses phone codes, pushes into a shared table, writes to pages, reads the API from another website and floods it, over HTTP and in a real browser. Uses its own throwaway database. Needs `npm run build` first |
-| `npm run test:recovery` | Restores a backup into a separate database, interrupts a migration, then repeats the browser journey |
+| `npm run test:recovery` | Copies the local database, restores a backup of the copy, interrupts a migration, then repeats the browser journey |
 
-To run the 158 tests with the later features on, set `TEST_FEATURES=arrival,waitlist,preorders,service,sharedtable`.
+To run the 192 tests with the later features on, set `TEST_FEATURES=arrival,waitlist,preorders,service,sharedtable`.
 
 ## Later features
 

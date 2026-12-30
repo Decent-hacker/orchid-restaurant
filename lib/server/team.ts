@@ -1,24 +1,31 @@
-import type { TeamMember, TeamState } from "../shared/types";
+import type { MemberRole, TeamMember, TeamState } from "../shared/types";
 import { record } from "./audit";
 import { AppError, type Context, isUniqueViolation, rows } from "./context";
 import { newCode, newId, sha256 } from "./crypto";
-import { type Input, text } from "./input";
+import { type Input, oneOf, text } from "./input";
 
 const KEY_LENGTH = 16;
 const MAX_MEMBERS = 60;
+const ROLES: readonly MemberRole[] = ["full", "kitchen"];
 const hashKey = (key: string) => sha256(`staff-key:${key}`);
 const newKey = () => newCode(KEY_LENGTH);
 /** Easier to read aloud and to type on a tablet. The dashes are optional when signing in. */
 const shown = (key: string) => key.replace(/(.{4})(?=.)/g, "$1-");
 
-/** The person a personal key belongs to, or null. The key is long and random, so its hash can be looked up directly. */
-export async function memberByKey(ctx: Context, attempt: string) {
+/**
+ * Signs in the person a personal key belongs to, if there is one. The key is long and random, so its hash can be looked
+ * up directly. Looking it up and opening the session is one step: a key that is replaced at this very moment either
+ * opens nothing, or opens a session that the replacement then ends.
+ */
+export async function openMemberSession(ctx: Context, attempt: string, id: string, expires: number) {
   const key = attempt.toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (key.length !== KEY_LENGTH) return null;
   return ctx.db
-    .prepare("SELECT id FROM staff_members WHERE key_hash = ? AND removed_at IS NULL")
-    .bind(await hashKey(key))
-    .first<{ id: string }>();
+    .prepare(
+      `INSERT INTO staff_sessions (id, member_id, created_at, expires_at)
+       SELECT ?, m.id, ?, ? FROM staff_members m WHERE m.key_hash = ? AND m.removed_at IS NULL`,
+    )
+    .bind(id, ctx.now, expires, await hashKey(key));
 }
 
 const endSessions = (ctx: Context, id: string) =>
@@ -29,17 +36,19 @@ const gone = () => new AppError(404, "not_found", "That team member has already 
 /** The key is in this one reply and nowhere else. A lost key is replaced, never looked up. */
 export async function addMember(ctx: Context, actor: string, input: Input) {
   const name = text(input, "name", { min: 1, max: 40, label: "Name" });
+  // A page that was open before there was a choice sends none, and means the whole desk.
+  const role = input.role === undefined ? "full" : oneOf(input, "role", ROLES, "Access");
   const id = newId();
   const key = newKey();
   try {
     const [added] = await ctx.db.batch([
       ctx.db
         .prepare(
-          `INSERT INTO staff_members (id, name, key_hash, created_at)
-           SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM staff_members WHERE removed_at IS NULL) < ?`,
+          `INSERT INTO staff_members (id, name, role, key_hash, created_at)
+           SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM staff_members WHERE removed_at IS NULL) < ?`,
         )
-        .bind(id, name, await hashKey(key), ctx.now, MAX_MEMBERS),
-      record(ctx, actor, "teamAdd", id, name),
+        .bind(id, name, role, await hashKey(key), ctx.now, MAX_MEMBERS),
+      record(ctx, actor, "teamAdd", id, role === "kitchen" ? `${name} (kitchen only)` : name),
     ]);
     if (added!.meta.changes !== 1) throw new AppError(409, "team_full", `A team can have up to ${MAX_MEMBERS} people. Remove someone first.`);
   } catch (error) {
@@ -134,7 +143,7 @@ export async function teamState(ctx: Context): Promise<TeamState> {
     rows<TeamMember>(
       ctx.db
         .prepare(
-          `SELECT m.id, m.name, m.created_at AS createdAt, MAX(s.created_at) AS lastSignIn,
+          `SELECT m.id, m.name, m.role, m.created_at AS createdAt, MAX(s.created_at) AS lastSignIn,
                   COALESCE(SUM(s.revoked_at IS NULL AND s.expires_at > ?), 0) AS signedIn
            FROM staff_members m LEFT JOIN staff_sessions s ON s.member_id = m.id
            WHERE m.removed_at IS NULL GROUP BY m.id ORDER BY m.name COLLATE NOCASE`,

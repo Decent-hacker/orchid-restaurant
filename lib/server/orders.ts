@@ -10,7 +10,6 @@ export interface OrderRow {
   id: string;
   visit_id: string;
   member_id: string;
-  table_number: number;
   status: OrderStatus;
   total_paise: number;
   estimated_ready_at: number | null;

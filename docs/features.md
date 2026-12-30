@@ -45,6 +45,8 @@ The look is the same. These small behaviours were added:
 - When a booking time has just been taken, the free times refresh.
 - When a price changes before an order is sent, the menu reloads and the draft is kept.
 - Staff see payments that do not match the provider's record, refunds, bank disputes, and bank references that were given twice.
-- Once Turnstile keys are set, booking a table and joining the waitlist also run the bot check. It stays out of sight unless a visitor has to do something.
+- Booking a table and joining the waitlist run the bot check once Turnstile keys are set. It stays out of sight unless a visitor has to do something. On the live site both stay closed until the keys are there, and staff see why. Test copies work without them.
+- A waitlist holds 60 parties at a time. A party that has waited 12 hours is taken off it.
+- Until the restaurant has approved guest use, every page says it is a private test. After that those sentences are gone. `GUEST_USE_APPROVED` in [running and releasing](operations.md) switches this.
 - The bill has a print view, and printed QR cards leave out the "Skip to content" link.
-- Staff sign in with a key only. The main key comes from the server settings. Under Team it gives each person a key of their own, and the history shows who did what. Two paragraphs on the privacy page were reworded to match this.
+- Staff sign in with a key only. The main key comes from the server settings. Under Team it gives each person a key of their own, for the whole desk or only for the kitchen screen, and the history shows who did what. Two paragraphs on the privacy page were reworded to match this.
